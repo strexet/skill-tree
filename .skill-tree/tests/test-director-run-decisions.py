@@ -276,6 +276,86 @@ module.handle(store, 'director-question-check', json.loads(Path(request).read_te
             self.run.answer(self.response(question))
         self.assertTrue(self.child_checkpoint()['director_question_hold'])
 
+    def test_no_launch_without_reviewed_steps_even_with_a_warning(self):
+        view = self.start_parent()
+        args = {k:v for k,v in self.fixture.start_request().items() if k != 'director_dispatch'}
+        launch = dict(director_run_id=self.parent_id,expected_run_sha256=view['run_sha256'],
+                      assignment_id='lantern', operation='start', request=args, reporting_note='Short report')
+        plan = view['assignments']['lantern']['executor_plan']
+        bad = deepcopy(plan)
+        bad['steps'] = [step for step in bad['steps'] if step['action'] != 'review']
+        with self.assertRaisesRegex(ValueError, 'reviewed executor plan'):
+            self.run.dispatch(dict(launch, executor_plan=bad))
+        self.assertEqual(self.fixture.observe('start')['status'], 'absent')
+        result = self.run.dispatch(dict(launch, executor_plan=plan))['result']
+        self.assertEqual(self.run.dispatch(dict(launch, executor_plan=plan))['status'], 'replayed')
+        row = self.run.status({'director_run_id':self.parent_id})['assignments']['lantern']
+        self.assertEqual(row['route_warning']['code'], 'reporting-difference')
+        self.assertEqual(row['accepted_revision'], result['director_route']['revision'])
+        with self.assertRaisesRegex(ValueError, 'step'):
+            DISPATCH.guard_route(self.child(), result, 'merge')
+        with self.assertRaisesRegex(ValueError, 'branch'):
+            DISPATCH.guard_route(self.child(), dict(result,workspace=dict(result['workspace'],branch='other')), 'commit')
+
+    def test_fresh_resume_reuses_prepared_intent_before_child_receipt(self):
+        parent = self.start_parent()
+        args = {k:v for k,v in self.fixture.start_request().items() if k != 'director_dispatch'}
+        launch = dict(director_run_id=self.parent_id, expected_run_sha256=parent['run_sha256'],
+                      assignment_id='lantern', operation='start', request=args)
+        key = dict(director_run_id=self.parent_id)
+        with patch.object(WF,'start',side_effect=ValueError('interrupted')):
+            with self.assertRaisesRegex(ValueError,'interrupted'):
+                self.run.dispatch(launch)
+        view = self.run.status(key)
+        paused = self.run.lifecycle('run-pause',dict(key,expected_run_sha256=view['run_sha256']))
+        with self.assertRaisesRegex(ValueError,'fresh executor'):
+            self.run.lifecycle('run-resume',dict(key,expected_run_sha256=paused['run_sha256']))
+        self.run.lifecycle('run-resume',dict(key,expected_run_sha256=paused['run_sha256'],
+            executor_plans={'lantern':paused['assignments']['lantern']['resume_plan']}))
+        result = self.run.dispatch(launch)['result']
+        self.assertEqual(self.run.dispatch(launch)['result']['id'], result['id'])
+        row = self.run.status(key)['assignments']['lantern']
+        receipt = self.fixture.observe('start')['receipt']
+        self.assertNotEqual(row['original_revision'], row['accepted_revision'])
+        self.assertEqual(receipt['route_revision'], row['accepted_revision'])
+        self.assertEqual(result['director_effect_revision'], row['accepted_revision'])
+        self.assertEqual(result['director_route']['revision'], row['original_revision'])
+        DISPATCH.guard_route(self.child(), result, 'implement')
+
+    def test_resume_binds_executor_to_paused_checkpoint_and_original_receipt(self):
+        started = self.start_child()
+        key = {'director_run_id': self.parent_id}
+        view = self.run.status(key)
+        paused = self.run.lifecycle('run-pause', {**key, 'expected_run_sha256': view['run_sha256']})
+        guard = {**key, 'expected_run_sha256': paused['run_sha256']}
+        with self.assertRaisesRegex(ValueError, 'fresh executor'):
+            self.run.lifecycle('run-resume', guard)
+        with self.assertRaisesRegex(ValueError, 'fresh executor'):
+            self.run.lifecycle('run-resume', {**guard, 'executor_plans': {'lantern': view['assignments']['lantern']['executor_plan']}})
+        with self.assertRaisesRegex(ValueError, 'paused'):
+            DISPATCH.guard_route(self.child(), self.child_checkpoint(), 'implement')
+        updated = paused['assignments']['lantern']['resume_plan']
+        bad = deepcopy(updated)
+        bad['steps'][1]['actor'] = 'coordinator'
+        with self.assertRaisesRegex(ValueError, 'fresh executor'):
+            self.run.lifecycle('run-resume', {**guard, 'executor_plans': {'lantern':bad}})
+        resumed = self.run.lifecycle('run-resume', {**guard, 'executor_plans': {'lantern':updated}})
+        self.assertEqual(resumed['assignments']['lantern']['executor_plan'], updated)
+        DISPATCH.guard_route(self.child(), self.child_checkpoint(), 'implement')
+        self.assertEqual(self.start_receipt, self.fixture.observe('start')['receipt']['receipt_sha256'])
+        self.assertEqual(started['id'], self.child_checkpoint()['id'])
+
+    def test_plugin_change_reports_first_route_divergence(self):
+        self.start_child()
+        path = self.fixture.root / '.skill-tree/installation/profile.json'
+        path.parent.mkdir(exist_ok=True)
+        path.write_text('{"plugins":{"definitions":[{"operation":"skill-tree-work-through-next","plugin_id":"extra"}]}}')
+        with self.assertRaisesRegex(ValueError, 'plugin'):
+            DISPATCH.guard_route(self.child(), self.child_checkpoint(), 'implement')
+        status = self.run.status({'director_run_id':self.parent_id})['assignments']['lantern']
+        self.assertEqual(status['route_divergence']['field'], 'plugins')
+        self.assertTrue(status['route_divergence']['correction'])
+
     def test_parent_pause_and_cancel_preserve_child_and_reject_late_answer(self):
         self.start_child()
         question = self.ask()['question']
@@ -285,7 +365,8 @@ module.handle(store, 'director-question-check', json.loads(Path(request).read_te
         paused = self.run.lifecycle('run-pause', guard)
         self.assertEqual(paused['phase'], 'paused')
         self.assertEqual(self.child_checkpoint(), before)
-        resumed = self.run.lifecycle('run-resume', {**guard, 'expected_run_sha256': paused['run_sha256']})
+        resumed = self.run.lifecycle('run-resume', {**guard, 'expected_run_sha256': paused['run_sha256'],
+            'executor_plans': {'lantern': paused['assignments']['lantern']['resume_plan']}})
         self.assertEqual(resumed['phase'], 'running')
         self.run.lifecycle('run-cancel', {**guard, 'expected_run_sha256': resumed['run_sha256']})
         with self.assertRaisesRegex(ValueError, 'running'):

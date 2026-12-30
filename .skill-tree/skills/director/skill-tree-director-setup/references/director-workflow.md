@@ -34,6 +34,14 @@ Compare the executor's structured `plan` with `expected`. A changed queue, check
 
 Missing authority returns `owner-required`. An unresolved `interpretation` requires independent plan acceptance over the returned `decision_sha256`. Supply the verified `orchestration_id` from the same project. An approval flag cannot replace the decision receipt. A `go` verdict reports agreement only, without dispatching a task or authorizing publication.
 
+## Enforce the reviewed route
+
+Review the frozen assignment and the proposed `executor_plan` from `run-start` before dispatch. With a Full Cycle assignment, pass that exact object to `run-dispatch` in `executor_plan`. Supply the original reviewed `project-route` request, including `executor_review`, as `executor_request`. For a shared Ready launch, include `executor_request` alongside `director_ready` in the Core start options. Preserve the selected task IDs, owner instruction, PR and merge grants and target. Director repeats the comparison against the live registration. A changed proposal, missing review or unavailable permission stops execution.
+
+Status retains the accepted revision and any advisory warning. Use `reporting_note` for a reporting difference only. A route divergence requires review of the indicated field. Replay the original dispatch after a lost acknowledgement to recover the existing receipt. Core rechecks the branch, plugin bindings, owner rules and route before guarded effects. The normal check receipts, independent review and publication gates still apply. Audit can identify external activity after an effect. Only operations through a guarded entry point can be stopped in advance.
+
+After `run-pause`, inspect `run-status` for each remaining executor and the matching `resume_plan`. Review the current checkpoints, including launches awaiting confirmation. For `run-resume` pass the exact approved mapping of assignment IDs to reviewed proposals as `executor_plans` with the current run digest. A changed checkpoint requires a new review. A resumed executor keeps the original launch receipt. A queue-only assignment has no executor proposal. An explicit direct Core request remains separate.
+
 ## Read owner preferences
 
 The owner can place one optional UTF-8 JSON file named `.skill-tree-owner.json` in the shared folder containing `.skill-tree/.director`, or in the registered standalone Director root. A linked checkout uses the verified canonical workspace. Director never creates, rewrites or executes the file. The file must be regular, at most 32 KiB and free of links and duplicate keys.

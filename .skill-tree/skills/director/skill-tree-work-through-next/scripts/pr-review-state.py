@@ -5273,6 +5273,12 @@ def dispatch(args):
                                 if required_method and request['method']!=required_method:
                                     raise ReviewError('Director managed delivery requires a merge commit with the reviewed source as second parent')
                                 record=merge_gate(record,snapshot,store=store)
+                            if payload.get('result') is None and store.state.exists():
+                                registry = store.load().get('run_registry') or {}
+                                owner = matching_publication_run(registry,canonical,root,record,relative,observe=store.owned)
+                                if owner:
+                                    effect = 'merge' if payload['request'].get('operation') == 'merge' else 'publish'
+                                    wf.guard_director_route(store,owner,effect,target=record['identity']['target_branch'])
                             result=publication_operation(canonical,record,snapshot,payload['key'],
                                                          payload['request'],payload.get('result'))
                             if fresh_merge:

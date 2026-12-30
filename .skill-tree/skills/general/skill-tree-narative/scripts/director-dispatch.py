@@ -240,6 +240,10 @@ class ChildDispatch:
                                         'command': {name: part for name, part in self.payload.items()
                                                     if name != 'expected_source_hash'},
                                         **({'start': start_context} if start_context is not None else {})})
+        self.route = self.payload.pop('director_route', None)
+        if self.route is not None:
+            _require(isinstance(self.route, dict) and self.route.get('identity') == self.identity
+                     and self.route.get('plan_sha256') == self.plan_sha256, 'Invalid Director route identity')
         self.batch_intake_sha256 = self.payload.pop('director_batch_intake_sha256', None)
         if self.batch_intake_sha256 is not None:
             _require(operation == 'process' and _sha(self.batch_intake_sha256),
@@ -320,6 +324,21 @@ class ChildDispatch:
         canonical_owner(store, self.identity['queue_id'])
         _, receipt = _receipt(store, self.identity, self.key)
         if receipt is None:
+            if self.route is None:
+                wf.guard_shared_project(store, include_canonical=True)
+            if self.route is not None:
+                parent = route_parent(self.route)
+                name = self.identity['assignment_id']
+                item = parent['assignments'][name]
+                current_inputs(store, self.route, item['executor_plan'])
+                pending = item['dispatches'][self.identity['operation']]
+                _require(pending['status'] == 'invoking' and pending['route'] == self.route
+                         and pending['semantic_sha256'] == self.semantic_sha256
+                         and item['accepted_revision'] == _digest(item['executor_plan'])
+                         and item['accepted_revision'] == pending.get('resume_revision', self.route['revision'])
+                         and route_plugins(store.root) == item['executor_plan']['plugins'],
+                         'Review the changed Director route before dispatch')
+                self.effect_revision = item['accepted_revision']
             self.verify_batch_intake(store, register_expectations=True)
             return None
         _require(receipt['semantic_sha256'] == self.semantic_sha256,
@@ -333,6 +352,8 @@ class ChildDispatch:
                   'plan_sha256': self.plan_sha256, 'semantic_sha256': self.semantic_sha256,
                   'source_hash_before': self.payload['expected_source_hash'], 'recorded_at': wf.now(),
                   'result': result}
+        if self.route is not None:
+            record['route_revision'] = self.effect_revision
         if self.identity['operation'] == 'intake' and wf.valid_id(result.get('id'), 'IB'):
             ids = {item['id'] for item in result['items']}
             defined = {task['id']: pending_definition_sha256(task) for task in wf.parse(intake_text)
@@ -367,13 +388,23 @@ def observe(store, payload):
             'receipt': receipt, 'observed_result': result}
 
 
+def require_reviewed_dispatch(store, operation, request):
+    """Allow a legacy public envelope only to reconcile an existing receipt."""
+    if 'director_route' in request:
+        _require(isinstance(request['director_route'], dict), 'Missing approved Director route')
+        return
+    identity, key = envelope(operation, request['director_dispatch'])
+    canonical_owner(store, identity['queue_id'])
+    _require(_receipt(store, identity, key)[1] is not None, 'Fresh dispatch requires an approved Director route')
+
+
 def apply(store, payload):
     """Offer an explicit new command that older receivers cannot treat as ordinary intake."""
     _require(isinstance(payload, dict) and set(payload) in ({'operation', 'request'}, {'operation', 'request', 'start'}),
              'Director child dispatch requires an exact operation request')
     operation, request = payload['operation'], payload['request']
     _require(isinstance(request, dict) and 'director_dispatch' in request, 'Director child dispatch requires protocol metadata')
-    envelope(operation, request['director_dispatch'])
+    require_reviewed_dispatch(store, operation, request)
     if operation == 'start':
         context = payload.get('start')
         _require(isinstance(context, dict) and set(context) == {'mode', 'selector', 'limits'},
@@ -401,3 +432,140 @@ def retain_intent(store, operation, request, *, start_context=None):
                     'source_hash_before': dispatch.payload['expected_source_hash'], 'recorded_at': wf.now()}
         store.commit({relative: wf.dump(proposed)})
         return proposed
+
+
+def route_plugins(root):
+    path = Path(root) / '.skill-tree/installation/profile.json'
+    _require(not path.is_symlink() and not path.parent.is_symlink(), 'Director plugin profile is unsafe')
+    bindings = (json.loads(path.read_bytes()).get('plugins') or {}) if path.exists() else {}
+    _require(not bindings.get('unresolved'), 'Resolve required Director plugins')
+    return _digest(bindings)
+
+
+def route_parent(route):
+    _require(isinstance(route, dict) and wf.valid_id(route.get('run_id'), 'DR')
+             and isinstance(route.get('root'), str) and Path(route['root']).is_absolute()
+             and _sha(route.get('revision')), 'Invalid Director route receipt')
+    root = Path(route['root'])
+    path = root / '.skill-tree/director/runs' / (route['run_id'].lower() + '.json')
+    _require(path.is_file() and not any(p.is_symlink() for p in (path, *path.parents)),
+             'Restore the reviewed Director route')
+    parent = json.loads(path.read_bytes())
+    _require(parent.get('director_run_id') == route['run_id'] and parent['plan_sha256'] == route['plan_sha256']
+             and parent['start_sha256'] == route['start_sha256'], 'Director route revision changed')
+    _require(parent['phase'] == 'running', 'Director route is paused or closed')
+    if route['registered']:
+        _require(wf.valid_id(route['objective'], 'OB'), 'Invalid route objective')
+        ledger = _route_file(root / '.skill-tree/director/objectives' / (route['objective'].lower() + '.json'))
+        pin = ledger['plans'][parent['plan_id'] + '/' + str(parent['plan_revision'])]
+        frozen = pin['frozen']
+        objective = frozen['objective']
+        encoded = json.dumps(frozen, sort_keys=True, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
+        _require(pin['plan_sha256'] == route['plan_sha256'] == hashlib.sha256(encoded.encode()).hexdigest()
+                 and ledger['current'] == dict(revision=objective['objective_revision'], sha256=objective['objective_sha256']),
+                 'Director plan or objective was superseded')
+        amendments = root / '.skill-tree/director/handoffs'
+        _require(not amendments.is_symlink(), 'Unsafe Director handoff history')
+        successors = {}
+        for file in amendments.glob('*.json'):
+            amendment = _route_file(file)['observation']
+            if amendment.get('kind') == 'director-handoff-amendment':
+                prior = amendment['previous']['plan_sha256']
+                _require(prior not in successors and amendment['preview_sha256'] == file.stem
+                         and _digest({k:v for k,v in amendment.items() if k != 'preview_sha256'}) == file.stem,
+                         'Ambiguous or changed Director amendment history')
+                successors[prior] = amendment
+        revision = route['plan_sha256']
+        seen = set()
+        while revision in successors:
+            amendment = successors[revision]
+            _require(revision not in seen and route['assignment'] not in amendment['affected'],
+                     'Director route was superseded')
+            seen.add(revision)
+            revision = amendment['next']['plan_sha256']
+    return parent
+
+
+def _route_file(path):
+    _require(path.is_file() and not any(p.is_symlink() for p in (path, *path.parents)), 'Restore Director route evidence')
+    return json.loads(path.read_bytes())
+
+
+def check_step(plan, run, action, target):
+    operations = {
+        'implement':('executor', run.get('implementation_operation', 'work-through-next'), 'admitted-scope'),
+        'validate':('executor', 'implement-next-future-task', 'required-checks'),
+        'review':('reviewer', 'implement-next-future-task', 'current-candidate'),
+        'commit':('executor', 'implement-next-future-task', 'accepted-review'),
+        'publish':('coordinator', 'pr-review-cycle', 'pr-grant'),
+        'merge':('coordinator', 'pr-review-cycle', 'merge-grant-and-provider-gates')}
+    actor, skill, gate = operations[action]
+    steps = [step for step in plan['steps'] if step['action'] == action]
+    _require(len(steps) == 1 and (target is None or target == plan['target'])
+             and (steps[0]['actor'], steps[0]['skill'], steps[0]['gate']) == (actor, 'skill-tree-' + skill, gate),
+             'Director route role, skill, gate or target differs from the accepted step')
+    if action in ('publish','merge'):
+        _require(run['delivery']['authorization'].get('pr' if action == 'publish' else 'merge') is True,
+                 'Director route lacks the required publication grant')
+
+
+def current_inputs(store, route, plan):
+    path = Path(route['rules_root']) / '.skill-tree-owner.json'
+    _require(not path.is_symlink() and wf.file_hash(path) == plan['rules_sha256'], 'Review changed owner rules')
+    _require(route_plugins(store.root) == plan['plugins'] and route_plugins(store.source_root) == plan['plugins'],
+             'Director plugin bindings changed. Review a fresh plan')
+
+
+def guard_ready(store, run, action, target):
+    route = run.get('director_ready')
+    _require(isinstance(route, dict) and _digest(route) == run.get('director_ready_sha256'),
+             'Missing accepted Ready route')
+    binding = route['binding']
+    _require(wf.ready_director_route(Path(route['home']), binding['project_id'], binding['ready_scope']) == binding
+             and route['snapshot'] == run['snapshot'] and route['branch'] == run['workspace']['branch']
+             and run['delivery']['authorization'] == route['grant'], 'Director Ready scope, branch or grant changed')
+    current_inputs(store, route, route)
+    review = route['review']
+    _require(review['verdict'] in ('go','warning'), 'Review the registered Ready route before continuing')
+    check_step(dict(steps=review['expected']['steps'], target=route['grant']['target_branch']), run, action, target)
+    return review['review_sha256']
+
+
+def guard_route(store, run, action, *, target=None):
+    if run and ('director_ready' in run or 'director_ready_sha256' in run):
+        return guard_ready(store,run,action,target)
+    if not run or 'director_route' not in run:
+        _require(not (run or {}).get('director_effect_revision'), 'Missing reviewed Director route')
+        return
+    route = run['director_route']
+    parent = route_parent(route)
+    name = route['assignment']
+    assignment = parent['assignments'][name]
+    start = assignment['dispatches']['start']
+    _require(start.get('result', {}).get('id') == run['id'] and start['status'] == 'recorded'
+             and start['route'] == route and 'launch' in parent['authority'][name],
+             'Reconcile the reviewed Director route and original launch receipt')
+    _, receipt = _receipt(store, route['identity'], _digest(route['identity']))
+    _require(receipt and receipt['receipt_sha256'] == start['receipt_sha256']
+             and receipt['result'].get('director_route') == route
+             and receipt['route_revision'] == run.get('director_effect_revision') == start.get('route_revision')
+             and matches_start_workspace(store, run, receipt), 'Director route workspace or branch changed')
+    original = receipt['result']
+    _require(all(original.get(k) == run.get(k) for k in ('mode', 'snapshot', 'implementation_operation'))
+             and original.get('delivery', {}).get('authorization') == run.get('delivery', {}).get('authorization'),
+             'Director route skill, task scope or grant changed')
+    plan = assignment['executor_plan']
+    _require(_digest(plan) == assignment['accepted_revision']
+             and assignment.get('original_revision') == route['revision']
+             and plan['plan_sha256'] == parent['plan_sha256']
+             and plan['authority_sha256'] == _digest([parent['owner'], parent['authority'][name],
+                                                      parent.get('delivery', {}).get(name)]),
+             'Review the current Director route revision')
+    current_inputs(store, route, plan)
+    check_step(plan, run, action, target)
+    if action in ('publish', 'merge'):
+        effect = 'pr' if action == 'publish' else 'merge'
+        _require(parent.get('delivery', {}).get(name, {}).get(effect) is True
+                 and run['delivery']['authorization'].get(effect) is True,
+                 'Director route lacks the required publication grant')
+    return assignment['accepted_revision']

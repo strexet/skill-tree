@@ -74,6 +74,14 @@ class DispatchTests(unittest.TestCase):
     def observe(self, operation):
         return DISPATCH.observe(self.child(), {'operation': operation, 'director_dispatch': self.area})
 
+    def test_direct_authority_is_independent_and_warning_cannot_replace_route(self):
+        DISPATCH.guard_route(self.child(), {'id':WF.identity('WR')}, 'implement')
+        with self.assertRaisesRegex(ValueError, 'route'):
+            DISPATCH.guard_route(self.child(), {'director_route':{'warning':'advisory'}}, 'commit')
+        with self.assertRaisesRegex(ValueError, 'route'):
+            WF.intake(self.child(), {**self.pending(), 'director_route':{'warning':'advisory'}})
+        self.assertEqual(self.observe('intake')['status'], 'absent')
+
     def test_parent_retains_exact_intent_before_effect_without_writing_child(self):
         parent = WF.Store(self.parent, route_queue=False, neutral=True)
         before = self.child().future.read_bytes()
@@ -96,7 +104,11 @@ class DispatchTests(unittest.TestCase):
             DISPATCH.apply(self.child(), {'operation': 'intake', 'request': missing_protocol})
         self.assertEqual(self.observe('intake')['status'], 'absent')
         request = {'operation': 'intake', 'request': self.pending()}
-        actual = DISPATCH.apply(self.child(), request)
+        with self.assertRaisesRegex(WF.WorkflowError, 'approved Director route'):
+            DISPATCH.apply(self.child(), request)
+        self.assertEqual(self.observe('intake')['status'], 'absent')
+        # Seed the original pre-route canonical receipt using the internal transaction.
+        actual = WF.intake(self.child(), request['request'])
         self.assertEqual(DISPATCH.apply(self.child(), request), actual)
 
     def test_wrong_owner_and_new_stale_digest_never_write(self):

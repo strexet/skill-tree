@@ -326,6 +326,11 @@ class DirectorRun:
                 state['implement_all'] = managed
             if supervision:
                 state['supervision'] = {**supervision, 'units': {}, 'requests': {}}
+            for name, row in state['assignments'].items():
+                spec = assignments[name]
+                root = self._area_for_run(state, spec)
+                route = self._executor_plan(state, spec, root)
+                row.update(executor_plan=route, original_revision=D._digest(route), accepted_revision=D._digest(route))
             _event(state, 'run-started', phase=state['phase'])
             return self._view(state, self._write(relative, state, None), plan)
 
@@ -836,10 +841,17 @@ class DirectorRun:
                 intake['wrapper_sha256'] = intake['request_sha256']
                 intake['request_sha256'] = _intake_digest(spec)
             if name in superseded:
+                status[name]['route_divergence'] = dict(field='revision', correction='Review the current route and checkpoint')
                 status[name]['supersession'] = {**superseded[name], 'withheld_effect': status[name]['next']}
                 status[name]['next'] = None
         result = {'director_run_id': state['director_run_id'], 'plan_sha256': state['plan_sha256'], 'phase': state['phase'],
                   'run_sha256': sha, 'assignments': status}
+        if state['phase'] == 'paused':
+            try:
+                for name, proposal in self._resume_plans(state, sha, plan).items():
+                    status[name]['resume_plan'] = proposal
+            except RECOVERABLE_EFFECT_ERRORS:
+                result['resume_hold'] = 'Reconcile current route inputs before resuming'
         if 'delivery' in state:
             result['delivery'] = deepcopy(state['delivery'])
         if 'supervision' in state:
@@ -949,6 +961,20 @@ class DirectorRun:
             _same_guard(sha, payload['expected_run_sha256'])
         plan = self._plan_for(state)
         view = self._profile_setup_view(state, self._view(state, sha, plan), plan)
+        for spec in plan['assignments']:
+            row = view['assignments'].get(spec['id'], {})
+            if 'executor_plan' not in row or row.get('completed'):
+                continue
+            try:
+                current = self._executor_plan(state, spec, self._area_for_run(state, spec), checkpoint=row['executor_plan']['checkpoint'])
+                field = next((k for k, v in current.items() if row['executor_plan'].get(k) != v), None)
+            except RECOVERABLE_EFFECT_ERRORS:
+                field = 'unavailable'
+            if row.get('supersession'):
+                field = 'revision'
+            if field or D._digest(row['executor_plan']) != row.get('accepted_revision'):
+                row['route_divergence'] = dict(field=field or 'revision', correction='Review the current route and checkpoint')
+                row['next'] = None
         if 'recheck' in payload:
             D._require(payload['recheck'] is True and 'implement_all' in state and compact_receipts is None
                        and not {'assignment_id', 'dispatch_receipt_sha256'} & payload.keys(),
@@ -1544,8 +1570,58 @@ class DirectorRun:
             D._require(row['release']['request_sha256']==request,'Conflicting child release replay')
             return self._view(state,sha,self._plan_for(state))
 
+    def _executor_plan(self, state, spec, root, *, checkpoint=None):
+        name = spec['id']
+        grant = state.get('delivery', {}).get(name)
+        authority = state['authority'][name]
+        operations = []
+        if 'intake' in authority:
+            operations.append(dict(action='intake', actor='coordinator', skill='skill-tree-add-pending-task', gate='selected-project'))
+        if 'process' in authority:
+            operations.append(dict(action='process', actor='coordinator', skill='skill-tree-process-future-pending', gate='exact-pending'))
+        if 'launch' in authority:
+            compiler = D.WF.owned_module('director_executor_steps', Path(__file__).with_name('director-plans.py'))
+            scope = dict(mode='resume' if checkpoint else 'ready', task_ids=[spec['child'].get('task_id')],
+                         trailer=D.WS.hidden_install(root) is None)
+            operations.extend(compiler.executor_steps(scope, grant or {}))
+        project = spec['area']['id']
+        rules = D.owner_rules(self.registry.root, [project])
+        for step in operations:
+            effect = {'implement':'launch','validate':'launch','review':'launch','pr-review':'pr',
+                      'reconcile':'resume'}.get(step['action'], step['action'])
+            D._require(D.restrict_actors(rules, project, spec.get('target_branch'), effect, [step['actor']]),
+                       'Review the owner restriction on ' + step['action'])
+        return dict(plan_sha256=state['plan_sha256'], revision=state['plan_revision'], assignment=name,
+                    role=spec.get('role'), rules_sha256=rules['sha256'], authority_sha256=D._digest([state['owner'], authority, grant]),
+                    target=spec.get('target_branch'), plugins=D.WF.director_dispatch_helper().route_plugins(root),
+                    steps=operations, checkpoint=checkpoint)
+
+    def _resume_plans(self, state, sha, plan):
+        proposals = {}
+        for spec in plan['assignments']:
+            name = spec['id']
+            row = state['assignments'].get(name, {})
+            launch = row.get('dispatches', {}).get('start', {})
+            if not row or row.get('completed') or 'launch' not in state['authority'][name] or name in self._superseded(state):
+                continue
+            root = self._area_for_run(state, spec)
+            child = D.WF.Store(root, neutral=True)
+            data = child.load()
+            rid = launch.get('result', {}).get('id')
+            receipt = launch.get('receipt_sha256')
+            if launch and not rid:
+                seen = D.WF.director_dispatch_helper().observe(child, {'operation':'start',
+                    'director_dispatch':self._envelope(state, spec)})['receipt']
+                if seen:
+                    rid, receipt = seen['result']['id'], seen['receipt_sha256']
+            run = data['run_registry']['runs'][rid] if rid else None
+            progress = {key:value for key,value in data['task_progress'].items() if rid and value.get('run_id') == rid}
+            checkpoint = D._digest([sha, run, progress, receipt, D.WF.file_hash(child.future)])
+            proposals[name] = self._executor_plan(state, spec, root, checkpoint=checkpoint)
+        return proposals
+
     def lifecycle(self, command, payload):
-        D._object(payload, GUARD)
+        D._object(payload, GUARD, {'executor_plans'} if command == 'run-resume' else set())
         target = {'run-pause': 'paused', 'run-resume': 'running', 'run-cancel': 'cancelled'}[command]
         owner = {'kind': command, 'sha256': D._digest(payload)}
         with self.store.lock(local_delivery=owner):
@@ -1559,6 +1635,19 @@ class DirectorRun:
                     target = 'completed'
                 else:
                     self.current_plan(plan)
+                    proposals = self._resume_plans(state, sha, plan)
+                    D._require(D._digest(payload.get('executor_plans', {})) == D._digest(proposals)
+                               and not set(proposals).intersection(self._superseded(state)),
+                               'Approve fresh executor plans for the current paused checkpoints')
+                    for name, proposal in proposals.items():
+                        row = state['assignments'][name]
+                        row.setdefault('prior_revisions', []).append(row['accepted_revision'])
+                        row.update(executor_plan=proposal, accepted_revision=D._digest(proposal))
+                        if 'start' not in row['dispatches']:
+                            row['original_revision'] = row['accepted_revision']
+                        for pending in row['dispatches'].values():
+                            if pending['status'] in {'prepared','invoking'}:
+                                pending['resume_revision'] = row['accepted_revision']
             if state['phase'] == target:
                 return self._view(state, sha, plan)
             state['phase'] = target
@@ -1796,7 +1885,7 @@ class DirectorRun:
 
     def dispatch(self, payload, *, managed_guard=None):
         managed = managed_guard is not None
-        D._object(payload, GUARD | {'assignment_id', 'operation', 'request'})
+        D._object(payload, GUARD | {'assignment_id', 'operation', 'request'}, {'executor_plan', 'reporting_note', 'executor_request'})
         operation = payload['operation']
         D._require(operation in EFFECTS, 'Director run dispatch does not grant the requested effect')
         D._require(isinstance(payload['request'], dict), 'Director dispatch requires an exact effect request')
@@ -1891,13 +1980,37 @@ class DirectorRun:
                                        and request.get('base_branch', spec['target_branch']) == spec['target_branch'],
                                        'Full Cycle requires the exact remote target as base')
                             request['full_cycle_delivery'] = True
+            row = current['assignments'][name]
+            if not recovering:
+                accepted = row.get('executor_plan')
+                D._require(accepted and D._digest(accepted) == row.get('accepted_revision')
+                           and accepted == self._executor_plan(current, spec, root, checkpoint=accepted['checkpoint']),
+                           'Review the current Director route before any new effect')
+                if 'executor_plan' in payload or request.get('full_cycle_delivery'):
+                    D._require(D._digest(payload.get('executor_plan')) == row['accepted_revision'],
+                               'Submit the reviewed executor plan with every role, skill and gate intact')
+                if request.get('full_cycle_delivery') and spec.get('role'):
+                    review = D.require_ready_review(self.registry.root, root, spec['area']['id'], [start['selector']],
+                                                    request['delivery_authorization'], payload.get('executor_request'))
+                    row['review_sha256'] = review['review_sha256']
+                    if 'warning' in review:
+                        row['route_warning'] = review['warning']
+                if 'reporting_note' in payload:
+                    D._require(_supervision_text(payload['reporting_note']), 'Describe the reporting difference')
+                    row['route_warning'] = dict(code='reporting-difference', digest=D._digest(payload['reporting_note']))
+            route = existing.get('route') if existing else dict(root=str(self.registry.root), run_id=run_id,
+                assignment=name, objective=current['objective_id'], registered=bool(spec.get('role')),
+                rules_root=str(D._rule_root(self.registry.root)), plan_sha256=current['plan_sha256'], start_sha256=current['start_sha256'],
+                revision=row['accepted_revision'], identity=helper.envelope(operation, envelope)[0])
+            if route:
+                request = {**request, 'director_route':route}
             request = {**request, 'director_dispatch': envelope}
             directed = helper.ChildDispatch(operation, request, start)
             if not recovering:
                 directed.verify_batch_intake(child, register_expectations=False)
             if existing is None:
                 current['assignments'][name]['dispatches'][operation] = {
-                    'status': 'prepared', 'wrapper_sha256': effect_sha,
+                    'status': 'prepared', 'wrapper_sha256': effect_sha, 'route': route,
                     'request_sha256': _intake_digest(spec) if operation == 'intake' else effect_sha,
                     'semantic_sha256': directed.semantic_sha256, 'failure_key': None, 'failures': 0}
                 if managed:
@@ -1920,6 +2033,10 @@ class DirectorRun:
                 D._require(current['phase'] == 'running', 'Paused or cancelled Director run cannot dispatch a new effect')
                 pending = current['assignments'][name]['dispatches'][operation]
                 D._require(pending['semantic_sha256'] == directed.semantic_sha256, 'The prepared effect changed')
+                self.current_plan(self._plan_for(current))
+                live = current['assignments'][name]
+                D._require(live['executor_plan'] == self._executor_plan(current,spec,root,checkpoint=live['executor_plan']['checkpoint']),
+                           'Review changed Director route inputs')
                 if pending['status'] in {'prepared', 'invoking'}:
                     pending['status'] = 'invoking'
                     _event(current, 'dispatch-invoking', assignment_id=name, operation=operation)
@@ -1979,6 +2096,8 @@ class DirectorRun:
             D._require(pending['semantic_sha256'] == directed.semantic_sha256, 'Director intent changed before finalization')
             if pending['status'] != 'recorded':
                 receipt = observed['receipt']['receipt_sha256']
+                if 'route_revision' in observed['receipt']:
+                    pending['route_revision'] = observed['receipt']['route_revision']
                 pending.update(status='recorded', receipt_sha256=receipt, result=result_ids,
                                queue_observation=queue_observation)
                 if operation == 'intake':

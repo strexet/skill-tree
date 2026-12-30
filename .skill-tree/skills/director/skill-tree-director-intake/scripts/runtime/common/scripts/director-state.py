@@ -584,6 +584,32 @@ def restrict_actors(rules, project, branch, effect, eligible):
             and ('eligible' not in limits or actor in limits['eligible'])]
 
 
+def require_ready_review(home, checkout, project, ids, grant, request):
+    """Repeat the registered comparison using the actual assignment, grant and queue."""
+    _require(isinstance(request, dict) and request.get('project_id') == project
+             and request.get('route', 'director') == 'director' and request.get('operation') == 'skill-tree-full-cycle'
+             and isinstance(request.get('executor_review'), dict) and set(request.get('task_ids', [])) == set(ids),
+             'Supply the current project-route executor review request')
+    authority = request['executor_review'].get('authority', {})
+    _require(isinstance(authority, dict) and all(authority.get(k) == grant[k] for k in ('pr','merge','owner_instruction')),
+             'Bind the executor review to the original owner grant')
+    registry, _ = _read(home, REGISTRY)
+    bindings, _ = _read(home, BINDINGS)
+    area = registry['areas'][project]
+    queue = bindings['queues'][area['queue_id']]
+    _require(queue['root'] == str(checkout) and registry['director_id'] == bindings['director_id']
+             and area['scope'] == '.' and area['role'] != 'source-maintenance', 'Refresh the registered assignment')
+    product = {**area, 'id':project, 'state':'available', 'checkout':str(checkout)}
+    router = WF.owned_module('execution_route', Path(__file__).with_name('director-project-routing.py'))
+    from types import SimpleNamespace
+    result = router.preview(SimpleNamespace(**globals()), home, director_workspace(home) or home,
+                            {}, {}, [product], request)
+    review = result.get('executor_review', {})
+    _require(result.get('status') == 'reviewed' and result['target_branch'] == grant['target_branch']
+             and review.get('verdict') in ('go','warning'), 'Correct the blocking executor review before dispatch')
+    return review
+
+
 def _validate_scope_paths(areas, observed, service=None):
     _require(sum(area['role'] == 'source-maintenance' for area in areas) == 1,
              'Register one canonical Skill Tree source-maintenance area')

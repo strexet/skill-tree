@@ -3705,6 +3705,8 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
     if workspaces.update_request(store.root):
         raise InstallationLockBusy('An update is draining the queue. Defer new work')
     dispatch,options=child_dispatch('start',workspace or {},start_context={'mode':mode,'selector':selector,'limits':limits})
+    if 'executor_request' in options and 'director_ready' not in options:
+        raise WorkflowError('Executor requests require the exact Director Ready route')
     requested_resume=options.get('resume_run_id')
     if 'resume_run_id' in options:
         if dispatch or store.run_id or not valid_id(requested_resume,'WR'):
@@ -3824,7 +3826,8 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
                 retained=candidate
         if requested_resume and (not retained or retained['id']!=requested_resume):
             raise WorkflowError('Resume requires the exact original request and reserved run claims')
-        if 'director_ready' in options and not guard_shared_project(store,ready=options):
+        ready_home = guard_shared_project(store,ready=options) if 'director_ready' in options else None
+        if 'director_ready' in options and not ready_home:
             raise WorkflowError('The registered Director route is unavailable. Refresh the project route')
         if 'ready_scope' in options:
             preview=_ready_cycle(store,text,state,snapshot,grant.get('target_branch'),own_run=retained and retained['id'])
@@ -3899,7 +3902,21 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
                                    'queue_id': registry['queue_id'], 'git_storage':workspaces.provision_storage_id(store.root),
                                    'sources':store.provision_sources(text, run),
                                    'claims':sorted(set(run['admitted_task_ids']) - done)}
+            if ready_home:
+                director = owned_module('ready_director',Path(__file__).with_name('director-state.py'))
+                project = options['director_ready']['project_id']
+                review = director.require_ready_review(ready_home, store.root, project, snapshot, grant, options.get('executor_request'))
+                helper = director_dispatch_helper()
+                rules = director.owner_rules(ready_home, [project])
+                run['director_ready'] = dict(home=str(ready_home), binding=options['director_ready'],
+                    grant=grant, snapshot=snapshot, branch=run['workspace']['branch'], review=review,
+                    plugins=helper.route_plugins(store.root), rules_root=str(director._rule_root(ready_home)),
+                    rules_sha256=rules['sha256'])
+                run['director_ready_sha256'] = digest(dump(run['director_ready']).encode())
             if dispatch:
+                if dispatch.route:
+                    run['director_route'] = dispatch.route
+                    run['director_effect_revision'] = dispatch.effect_revision
                 run['dispatch_workspace_sha256']=digest(str(path).encode())
                 run['workspace']['dispatch_owner_token'] = str(uuid.uuid4())
             else:
@@ -4482,6 +4499,7 @@ def complete_task_commit(store, text, state, task, payload, request_hash, check_
     if not candidate or not valid_id(payload.get('review_id'),'DO'):
         raise WorkflowError('Scoped task completion requires a sealed change set and current review ID')
     review_identity=workspaces.task_review_identity(baseline,candidate,task['body'])
+    guard_director_route(store,state.get('active_run'),'review')
     frame=verified_implementation_review(store,payload['review_id'],review_identity,
         {'kind':'task','task_ids':[task['id']]})
     attempt=entry.get('task_git_attempt')
@@ -4490,6 +4508,7 @@ def complete_task_commit(store, text, state, task, payload, request_hash, check_
         actual=workspaces.task_commit_candidate(store.source_root,baseline,candidate['paths'])
         if actual!=candidate:
             raise WorkflowError('The scoped task candidate changed after review')
+        guard_director_route(store,state.get('active_run'),'commit')
         commit=workspaces.create_task_commit(store.source_root,baseline,candidate,task['id'],task['title'],trailers,body=body)
         deferred=deferred_review_findings(frame)
         attempt={**({'deferred_review_findings':deferred} if deferred else {}),
@@ -11320,7 +11339,12 @@ def get_check(store,state,payload,*,reconciling=False):
     if len(matches)!=1:raise WorkflowError('Absent check identity')
     return task,matches[0]
 
+def guard_director_route(store,run,action,**options):
+    if run and ('director_route' in run or run.get('director_effect_revision') or 'director_ready' in run or run.get('director_ready_sha256')):
+        return director_dispatch_helper().guard_route(store,run,action,**options)
+
 def assert_admission(store,state,tid=None):
+    guard_director_route(store,state.get('active_run'),'implement')
     require_retarget_reconciliation(store,state.get('active_run'))
     if workspaces.initial_profile_pending(state.get('active_run')):
         raise WorkflowError('Complete the verified initial worktree profile before implementation')
@@ -13078,6 +13102,7 @@ def validate_task_checks(store,tid,state=None,check_id=None):
     state=state or store.load();task=validation_task(store,tid);entry=state['task_progress'].get(tid)
     if not entry or entry['stage'] not in {'implementing','awaiting-validation'}:raise WorkflowError('Task implementation/check progress is missing or blocked')
     assert_admission(store,state,tid)
+    guard_director_route(store,state.get('active_run'),'validate')
     for cid,slot in entry['checks'].items():
         if (check_id is None or cid==check_id) and pending_check_attempt(slot):
             raise WorkflowError('Required check has a pending attempt: '+cid)
@@ -15822,7 +15847,7 @@ def guard_shared_project(store, *, include_canonical=False, ready=None):
             matches = [area for area in areas if requested == ready_director_route(home,area['id'],scope)]
             if (len(matches)==1 and {'preview','launch'} <= set(matches[0]['allowed_effects'])
                     and matches[0]['queue_id']==store.load()['run_registry']['queue_id']):
-                return True
+                return home
         choices = ', '.join(f"{area['id']} ({area['queue_id']})" for area in sorted(areas, key=lambda item: item['id']))
         raise WorkflowError(
             f'Director owns the default route for this shared folder: {choices}. '
@@ -16589,6 +16614,8 @@ def dispatch_command(args):
         if args.direct_project and cmd not in routed_commands:
             raise WorkflowError('Direct project routing requires an applicable project queue operation')
         directed_request=cmd in {'intake','process','start'} and 'director_dispatch' in payload
+        if directed_request:
+            director_dispatch_helper().require_reviewed_dispatch(store,cmd,payload)
         if args.direct_project and directed_request:
             raise WorkflowError('Direct project routing conflicts with a Director dispatch envelope')
         if cmd in routed_commands and not args.direct_project and not directed_request:

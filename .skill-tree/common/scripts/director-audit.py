@@ -441,7 +441,8 @@ def _parent_assignment_status(state):
         phase = question.get('phase')
         if phase in {'preparing', 'waiting', 'answer-recorded'} and D.WF.valid_id(question_id, 'DQ'):
             questions.append({'question_id': question_id, 'phase': phase})
-    return {'dispatches': dispatches, 'dispatch_failures': failures, 'open_questions': questions,
+    return {**{k:state[k] for k in ('accepted_revision','route_warning') if k in state},
+            'dispatches': dispatches, 'dispatch_failures': failures, 'open_questions': questions,
             'waiting': sum(item['phase'] == 'waiting' for item in questions),
             'blocked': bool(state.get('blocker')), 'completed': bool(state.get('completed'))}
 
@@ -681,6 +682,13 @@ class DirectorAudit:
                   'event_scope': 'selected' if selection.get('event_ids') else 'all',
                   'observed_events': len(events), 'last_recorded_sequence': last_sequence,
                   'undated_events': sum('event_recorded_at' not in source for _, source in events)}
+        if 'director_route' in run and run.get('phase') == 'completed':
+            status['launch_revision'] = run['director_effect_revision']
+        elif 'director_route' in run:
+            try:
+                status['route_revision'] = D.WF.guard_director_route(store, run, 'implement')
+            except (ValueError, KeyError, OSError, TypeError):
+                gaps.append({**base, 'reason':'director-route-recheck-required'})
         verified = None
         generations = {}
         observations, findings, timeline = [], {}, []

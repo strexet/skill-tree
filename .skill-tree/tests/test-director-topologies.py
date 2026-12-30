@@ -1183,16 +1183,14 @@ raise SystemExit(entry['main'](sys.argv[3:]))
             'title':'Keep unrelated input', 'description':'Retain the unselected work.',
             'expected_behavior':'Keep the unselected work unchanged.',
         })
-        legacy_scope = {'schema':1,'director_id':CURRENT_DIRECTOR,'assignment_id':'relative-batch-fixture',
-                        'queue_id':self.shared_queue,'plan_sha256':selected['plan_sha256']}
-        relative_batch = self.core(self.parent,'director-dispatch',{'operation':'intake','request':{
-            'director_dispatch':legacy_scope, 'expected_source_hash':sha((self.parent/QUEUE).read_bytes()),
+        relative_batch = self.core(self.parent,'intake',{
+            'expected_source_hash':sha((self.parent/QUEUE).read_bytes()),
             'intake_batch_id':identity('IB'), 'items':[{
                 'title':'Keep the relative request', 'description':'Preserve unselected work.',
                 'expected_behavior':'Preserve the unselected request.',
                 'relative_priority':{'task_id':other['id'],'direction':'above'},
             }],
-        }})
+        })
         self.assertEqual(relative_batch['items'][0]['priority'],other['priority']+1)
         goal = 'Preserve the scoped behavior.'
         source = 'story/source.txt'
@@ -1824,7 +1822,8 @@ raise SystemExit(entry['main'](sys.argv[3:]))
         second_key, _, second_run = launch('second', second, 'second.txt')
         second_wave = advance(second_key, second_run)
         self.assertEqual([row['assignment_id'] for row in second_wave['launches']], ['second'])
-        self.director('run-resume', {**first_key, 'expected_run_sha256': paused['run_sha256']}, family='run')
+        self.director('run-resume', {**first_key, 'expected_run_sha256': paused['run_sha256'],
+            'executor_plans':{key:row['resume_plan'] for key,row in paused['assignments'].items() if 'resume_plan' in row}}, family='run')
         contenders = [(first_key, first_wave, first, 'story/source.txt'),
                       (second_key, second_wave, second, 'story/second.txt')]
         if reverse:

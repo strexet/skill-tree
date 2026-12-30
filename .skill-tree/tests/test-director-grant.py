@@ -41,6 +41,7 @@ class DirectorGrantTests(unittest.TestCase):
         request = {key:value for key,value in self.case.fixture.start_request().items()
                    if key != 'director_dispatch' and (local or key not in ('local_base','local_base_authorization'))}
         return self.case.run.dispatch({'director_run_id':self.case.parent_id, 'expected_run_sha256':parent['run_sha256'],
+                                       'executor_plan':parent['assignments']['lantern']['executor_plan'],
                                        'assignment_id':'lantern','operation':'start','request':{**request, **extra}})
 
     def test_scoped_delivery_rejects_retargeting_escalation_and_remote_replacement(self):
