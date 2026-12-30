@@ -317,7 +317,9 @@ function workspaceContext(canonical, home, previous, descriptor, requested, choi
     Object.fromEntries(Object.entries(composer.sourceInputs(source)).map(([key,value])=>[".skill-tree/installation/source/"+key,value]));
   const plan = routing.contextPlan(canonical,prior,descriptor.providers,requested.map(item=>item.id),
     choice,digests,{dedicated:true,verify});
-  const base = {...(previous||descriptor)};
+  // Setup checks host membership against the freshly verified service.
+  // Removal retains the original hosts until settings activation succeeds.
+  const base = {...(source ? descriptor : previous)};
   delete base.context_transition;
   if (Object.keys(prior).length) base.context_hooks=prior;
   else delete base.context_hooks;
@@ -351,7 +353,7 @@ function workspaceContext(canonical, home, previous, descriptor, requested, choi
       throw error;
     }
   }
-  return {summary,commit,changes:plan.changes,final};
+  return {summary,commit,changes:plan.changes,base,final};
 }
 
 function installDirector(workspace, source, providers, {dryRun = false, verify = false, verifyLegacy, approvedProfile, contextHooks} = {}) {
@@ -409,7 +411,7 @@ function installDirector(workspace, source, providers, {dryRun = false, verify =
     if (!previous) writeDescriptor(home, descriptor);
     manager.install(home, source, "director", selections);
     manager.verify(home, source);
-
+    if (previous) writeDescriptor(home, hooks.base);
     const init = spawnSync(process.env.PYTHON || "python3", ["-B", path.join(home, setup), "project-init", home],
       {encoding:"utf8", timeout:120000});
     if (init.error || init.status !== 0) throw Error(init.error?.message || init.stdout || init.stderr);

@@ -9468,7 +9468,7 @@
     ".skill-tree/lib/development-policies.js": "9d3036e0dd2b2aaf070f3ec92f9e1d6d6830fe35cd8ebb1a78135c3ad792a2fd",
     ".skill-tree/lib/director-canary.js": "05d587632d45d433e9f350220fb3066adb48b84f75a7756829a581403418f310",
     ".skill-tree/lib/director-routing-bridge.js": "7a0ea34b4d414242c460cd4e7480af38a4d42a856c92b0e46cb6f706194983ae",
-    ".skill-tree/lib/director-workspace.js": "e7d2b8e7923b7e4e729930cc3b2cbbbe9dc063a07e45764011e27fd5868c5e7f",
+    ".skill-tree/lib/director-workspace.js": "663e316a190afaa50d4fc5772f98ac3972039dbe66b27e5384bf52862b6b6801",
     ".skill-tree/lib/execution-bindings.js": "4087f0855eac260dc7ec4008be24015b3645ac7f53e11b3f7f7eccab5434a852",
     ".skill-tree/lib/installation.js": "de1478cd1395f99f41fc9e0158ad914c7ebced192739da5eb178a721a254fd73",
     ".skill-tree/lib/plugin-acquisition.js": "2958d2d00fbbcd7b0876a790c87374eb91bb072bde34878554b13258b5411aab",
