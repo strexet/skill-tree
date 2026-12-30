@@ -41,3 +41,23 @@ test('a terminated fixture reports the signal even without a spawn error', {skip
   assert.throws(() => runFixture(process.execPath, ['-e', 'process.kill(process.pid, "SIGTERM")'],
     {timeout: 10000}), /status=null signal=SIGTERM code=none/);
 });
+
+test('installation fixtures bound broad planning and allow profile recovery', () => {
+  const {installationTimeouts} = require('./fixture-process.js');
+  assert.ok(installationTimeouts);
+  assert.equal(installationTimeouts.cli, 120000);
+  assert.equal(installationTimeouts.providerMatrix, 240000);
+  // A lost install response can require two 40 s verification calls.
+  assert.ok(installationTimeouts.profileHandoff > 120000 + 2 * 40000);
+  assert.ok(installationTimeouts.profileHandoff <= 240000);
+});
+
+test('a failed profile handoff exposes its operation without paths or run IDs', () => {
+  const missing = path.join(__dirname, 'private-executable');
+  const args = ['-B', 'private/workflow-state.py', 'prepare-worktree-profile', '/private', '--run-id', 'private'];
+  assert.throws(() => runFixture(missing, args, {timeout: 1000}), error => {
+    assert.match(error.message, /workflow-state\.py prepare-worktree-profile.*deadline=1000ms.*ENOENT/);
+    assert.doesNotMatch(error.message, /private|--run-id/);
+    return true;
+  });
+});

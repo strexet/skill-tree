@@ -4,6 +4,14 @@ const {spawnSync} = require('node:child_process');
 const path = require('node:path');
 const {performance} = require('node:perf_hooks');
 
+// Per-child limits in milliseconds. The profile handoff includes installation,
+// recovery verification after a lost response and final admission verification.
+const installationTimeouts = Object.freeze({
+  cli: 120000,
+  providerMatrix: 240000,
+  profileHandoff: 240000,
+});
+
 function operation(command, args) {
   // Fixture commands can contain scripts, absolute paths and inline request data.
   const name = path.basename(command);
@@ -12,7 +20,7 @@ function operation(command, args) {
     'test-pr-review-cycle.py', 'plugin-hooks.js'];
   const script = args.slice(0, 2).map(arg => path.basename(String(arg))).find(arg => scripts.includes(arg));
   const action = ['--verify', '--uninstall', '--refresh-profile', '--rollback', '--recover', '--dry-run',
-    '--list', 'init', 'rev-parse', 'commit', 'select', 'start', 'begin', 'advance'].find(flag => args.includes(flag));
+    '--list', 'prepare-worktree-profile', 'init', 'rev-parse', 'commit', 'select', 'start', 'begin', 'advance'].find(flag => args.includes(flag));
   return [executable, script, action].filter(Boolean).join(' ');
 }
 
@@ -28,4 +36,4 @@ function runFixture(command, args, options = {}) {
     ' signal=' + result.signal + ' code=' + (result.error?.code || 'none'));
 }
 
-module.exports = {runFixture};
+module.exports = {installationTimeouts, runFixture};
