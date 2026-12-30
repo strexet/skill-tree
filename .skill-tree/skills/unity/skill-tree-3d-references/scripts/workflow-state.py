@@ -3328,7 +3328,7 @@ def selected_context(store, request):
     return result
 
 
-def parallel_status(store, ids=(), *, observation=None):
+def parallel_status(store, ids=(), observation=None):
     helper=Path(__file__).with_name('parallel-preview.py')
     if not helper.is_file():
         return {'state':'unavailable','reason':'Use the Full Cycle package for parallel analysis'}
@@ -3419,9 +3419,8 @@ def task_status(store, request):
               'items': rows, 'ties': ties, 'detail': 'read, decision-trace or history by exact ID'}
     selected_ready=[row['id'] for row in chosen if row['queue']=='Prioritized Next Changes']
     if selected_ready or 'selectors' not in request:
-        result['parallel']=parallel_status(
-            store, selected_ready if 'selectors' in request or 'group' in request else (),
-            observation=(tasks, state, before))
+        result['parallel']=parallel_status(store,selected_ready if 'selectors' in request or 'group' in request else (),
+                                           observation=(text,tasks,state))
     stamp = digest(dump([before, result]).encode())
     if before != observation_generation(store) or before[0] != state['source_hash'] or request.get('expected_snapshot', stamp) != stamp:
         raise WorkflowError('Status changed. Repeat the exact read before continuing.')
@@ -16039,7 +16038,17 @@ def full_cycle_wave_preview(store, state, ledger):
         if not any(row['slot']==slot for row in active):
             generation = 1+len(ledger['slots'].get(str(slot),[]))
             openings.append({'slot':slot,'generation':generation,'worktree':str(wave_worker_path(store,slot,generation))})
-    for slot,row in zip(openings,selected):
+    # A retried task continues its failed slot lineage when that slot is open.
+    retry_slots={r['task_id']:int(slot) for slot,attempts in ledger['slots'].items() for r in attempts[-1:] if wave_retried(r)}
+    unplaced=[]
+    for row in selected:
+        opening=next((item for item in openings if item['slot']==retry_slots.get(row['id'])),None)
+        if opening:
+            openings.remove(opening)
+            row.update(opening)
+        else:
+            unplaced.append(row)
+    for slot,row in zip(openings,unplaced):
         row.update(slot)
     return {'run_id':run['id'],'head':head,'selected':selected,'held':held,
             'shared_context':{'base':run['workspace']['base_commit'],'revision':head,

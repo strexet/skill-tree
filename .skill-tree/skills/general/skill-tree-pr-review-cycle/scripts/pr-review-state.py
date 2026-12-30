@@ -859,6 +859,13 @@ def reviewed(record,snapshot,payload,*,store=None):
     submission = digest({'snapshot': review_key(snapshot), 'request': payload,
                          'contributions': record.get('review_plugin_contributions', {})})
     pass_id = payload.get('pass_id', submission)
+    if 'pass_id' not in payload:
+        latest = record.get('review') or {}
+        if latest.get('submission') == submission and latest.get('pass_id'):
+            pass_id = latest['pass_id']
+        elif any(row.get('pass_id') == pass_id for row in record.get('rounds', [])):
+            # The same state observed again after a different review is a fresh pass, not a replay.
+            pass_id = digest({'submission': submission, 'sequence': len(record['rounds']) + 1})
     reviewer = payload.get('reviewer', launches or 'unrecorded')
     if 'reviewer' in payload and not (isinstance(reviewer, str) and reviewer.strip()):
         raise ReviewError('A named PR reviewer requires a nonempty identity')

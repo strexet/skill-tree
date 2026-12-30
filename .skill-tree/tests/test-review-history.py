@@ -38,6 +38,24 @@ class ReviewHistory(unittest.TestCase):
         third = pr.reviewed(second, f.snapshot, f.review(pass_id='r3', reviewer='peer'))
         self.assertEqual(len(third['rounds']), 3)
 
+    def test_restored_review_identity_records_a_fresh_pass(self):
+        f = self.fixture(cycle['ReviewCycleTests'])
+        first = pr.reviewed(f.record, f.snapshot, f.review())
+        f.snapshot.update(approvals_required=False, approved=True)
+        changed = pr.reviewed(first, f.snapshot, f.review())
+        f.snapshot.update(approvals_required=True, approved=False)
+        restored = pr.reviewed(changed, f.snapshot, f.review())
+        self.assertEqual(len(restored['rounds']), 3)
+        self.assertNotEqual(restored['review']['pass_id'], first['review']['pass_id'])
+        self.assertEqual(pr.reviewed(restored, f.snapshot, f.review()), restored)
+        payload = f.review(pass_id='r1', reviewer='peer')
+        named = pr.reviewed(restored, f.snapshot, payload)
+        f.snapshot.update(approvals_required=False, approved=True)
+        later = pr.reviewed(named, f.snapshot, f.review())
+        f.snapshot.update(approvals_required=True, approved=False)
+        with self.assertRaisesRegex(pr.ReviewError, 'replayed over a later review'):
+            pr.reviewed(later, f.snapshot, payload)
+
     def test_publication_history_is_read_only(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder).resolve()
