@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "21d31f8cf55ec6f7fe70a7d301ab661d7b2bda3c56c25427c6490f6c0d66ebd6",
+  "identity": "27cbf7210ccb40b6fa55e203005c82fbfc63fa027acda0a4738bdc1644fc5666",
   "operation": "skill-tree-repo-documentation-audit",
   "operations": {
     "skill-tree-2d": {
@@ -3876,7 +3876,7 @@
     "scripts/validate-document-rules.py": "a0013d69b2908ffbe7e8187285105fd1ddb2acccb234925edb893e87b1512472",
     "scripts/validate-future-document.py": "54647bb7dc7b7ec670d29a2f395b3bee53b90ff37bc646ce5d3aa98d562518d5",
     "scripts/validate-repository-documentation.py": "3b25db90b0e57c8433c5bc30d6f22066374f0dbedb06610df011a2f82268b0aa",
-    "scripts/workflow-state.py": "0b296ea01a8564f5f1446f24482478f258b76f1ad91b6e4993eeeb5b3c13b9e7"
+    "scripts/workflow-state.py": "9dd71ee40017aeff625d870e0022b4508214951d54179c31a49bec52b6316559"
   },
   "packages": {},
   "parameter_defaults": {},
