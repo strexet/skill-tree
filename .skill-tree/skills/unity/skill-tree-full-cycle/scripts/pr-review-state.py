@@ -1485,12 +1485,66 @@ def matching_publication_run(registry, canonical, caller, record, relative, *, a
     if len(matches) > 1:
         raise ReviewError('Publication run identity is ambiguous')
     if matches:
+        require_group_authority(matches[0],record)
         ws.verify_delivery_remote(canonical, matches[0].get('delivery',{}).get('directed_remote',{}))
         limit = matches[0].get('delivery',{}).get('directed_authorization')
         if limit and (limit['target_branch'] != saved['target_branch']
                       or record.get('authorization',{}).get('merge') and limit['merge'] is not True):
             raise ReviewError('The directed publication exceeds the assignment grant')
     return matches[0] if matches else None
+
+
+def require_group_authority(run, record):
+    group = ws.group_delivery(run)
+    if not group:
+        return
+    original = run['delivery']['directed_authorization']
+    approved = dict(origin='owner',pr=True,merge=group['merge'],target_branch=group['target'],
+                    instruction_digest=digest(instructions(instruction_lines(original['owner_instruction']))))
+    if (record.get('authorization')!=approved or (group['publication_id'] is not None
+            and group['publication_id']!=record.get('publication_id'))):
+        raise ReviewError('Restore the original group publication and owner instruction')
+
+
+def require_group_validation(store, record):
+    # After integration the remote target ref has moved. Rebuild the original
+    # candidate from the reviewed pair and the retained source registration.
+    state = record['final_validation']
+    identity = record['identity']
+    selected = str(store.source_root)
+    with offline_candidate_git():
+        root, registration = ws.verified_pr_source_worktree(
+            store.root,selected,identity['source_branch'],identity['head'],
+            owned_entries=selected_owned_profile_entries(selected))
+        checkout = digest(dict(path=str(root),registration=registration['checkout']))
+        files = existing_source_files(dict(path=str(root)),identity)
+        if not state.get('attempts') or not state.get('checks') or not effective_final_checks(state):
+            raise ReviewError('Restore the passing group validation receipts')
+        candidate = final_validation_candidate(record,dict(identity,pr=record['pr'],changed_files=files))
+        if state.get('code_review')!=candidate or not current_final_pass(root,state,candidate,checkout):
+            raise ReviewError('Restore passing group validation for the exact reviewed candidate')
+
+
+def require_group_merge(run, record, publication_id):
+    require_group_authority(run,record)
+    group = ws.group_delivery(run)
+    delivery = run['delivery']
+    identity = record['identity']
+    pair = {key:identity[key] for key in ('head','base_oid','target_branch')}
+    if (not group or not group['merge'] or not publication_id or publication_id!=group['publication_id']
+            or record.get('status')!='merged' or delivery.get('status')!='merged'
+            or not delivery.get('order_completed') or not publication_complete(record)
+            or (record.get('final_validation') or {}).get('phase')!='qualified'
+            or record.get('local_target_sync')!=delivery.get('local_target_sync')
+            or not delivery.get('pr') or record.get('pr')!=delivery['pr']
+            or record.get('merge_commit')!=delivery.get('merge_commit')
+            or record.get('final_qualification')!=delivery.get('final_qualification')
+            or (record.get('final_qualification') or {}).get('run_id')!=run['id']
+            or not any(op.get('state')=='confirmed' and (op.get('result') or {}).get('merged') is True
+                       and op['result'].get('sha')==record.get('merge_commit')
+                       and all((op.get('reviewed_pair') or {}).get(k)==v for k,v in pair.items())
+                       for op in record.get('operations',{}).values())):
+        raise ReviewError('Reconcile the current reviewed group merge before completing the assignment')
 
 
 def bind_full_cycle_qualification(record, run, snapshot, payload, params=None, *, prior=None, root=None, observe=None):
@@ -1506,6 +1560,7 @@ def bind_full_cycle_qualification(record, run, snapshot, payload, params=None, *
         return
     if not run or (selected is not None and selected!=run['id']):
         raise ReviewError('Select the exact registered Full Cycle run for the publication')
+    require_group_authority(run,record)
     ws.require_retarget_reconciliation(run,root,observe=observe)
     if retargeted:
         require_retarget_publication_effect(run,root,record,observe=observe)

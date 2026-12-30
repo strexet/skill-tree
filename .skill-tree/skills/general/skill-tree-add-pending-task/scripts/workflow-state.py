@@ -3783,10 +3783,14 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
         options={key:value for key,value in options.items() if key!='resume_run_id'}
     request={'mode':mode,'selector':selector,'limits':limits,'options':options,
              'checkout':str(store.source_root),'standalone':store.neutral}
+    group = ((dispatch.route or {}).get('ready_group') if dispatch else None)
+    grouped = bool(group and mode=='all' and selector is None and options.get('implementation_operation')=='implement-all'
+                   and options.get('full_cycle_delivery') is True and options.get('snapshot_ids')==group['task_ids']
+                   and options.get('expected_remote_sha256') and options.get('expected_base_commit'))
     authorized_child = (directed_scope is not None and dispatch is not None and not reviewed_directed
-                        and mode == 'next' and options.get('implementation_operation') == 'work-through-next'
+                        and (grouped or not group and mode == 'next' and options.get('implementation_operation') == 'work-through-next')
                         and directed_scope == dispatch.start_authority())
-    if ('directed_scope' in options or directed_scope is not None and not authorized_child
+    if (group and not authorized_child or 'directed_scope' in options or directed_scope is not None and not authorized_child
             or dispatch and not authorized_child and ('delivery_authorization' in options or
                                                        'full_cycle_delivery' in options or 'full_cycle_wave' in options)):
         raise WorkflowError('A directed delivery requires the verified assignment and original Director authorization')
@@ -3900,6 +3904,13 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
         ready_home = guard_shared_project(store,ready=options) if 'director_ready' in options else None
         if 'director_ready' in options and not ready_home:
             raise WorkflowError('The registered Director route is unavailable. Refresh the project route')
+        if grouped:
+            if (grant.get('target_branch')!=group['target_branch'] or group['queue_id']!=dispatch.identity['queue_id']
+                    or group['queue_sha256']!=expected_hash):
+                raise WorkflowError('Restore the frozen group, queue and grant')
+            verify_ready_group(store,dict(id=group['project_id'],queue_id=group['queue_id'],repo_id=group['repo_id'],
+                                         scope='.',allowed_effects=['preview','launch']),group)
+            workspaces.verify_delivery_remote(store.root,options)
         if 'ready_scope' in options:
             preview=_ready_cycle(store,text,state,snapshot,grant.get('target_branch'),own_run=retained and retained['id'])
             expected=preview['start']
@@ -3925,7 +3936,7 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
         completed = {item['task_id']:item for item in store.outcomes() if item['disposition']=='completed'}
         # Normal Core controllers authorize the selected roots and immutable required history.
         # Directed dispatch retains the scope already approved by the Director assignment.
-        scope = dependency_scope(tasks,run) if dispatch else verified_dependency_scope(store,tasks,run,completed)
+        scope = dependency_scope(tasks,run) if dispatch and not grouped else verified_dependency_scope(store,tasks,run,completed)
         if scope & completed.keys():
             check_group_policy_sources(tasks, scope, completed.values())
         run['admitted_task_ids']=sorted(scope);run['required_ids']=list(run['admitted_task_ids'])
@@ -3966,7 +3977,7 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
                 if 'expected_remote_sha256' in options:
                     run['delivery']['directed_remote'] = {'remote':options.get('remote','origin'),
                                                            'expected_remote_sha256':options['expected_remote_sha256']}
-            if managed_queue_guard is not None:
+            if managed_queue_guard is not None or grouped:
                 run['delivery']['required_merge_method']='merge'
             workspaces.reserve_initial_profile(store,run,path,done)
             run['provisioning'] = {**({'expected_base_commit':options['expected_base_commit']} if 'expected_base_commit' in options else {}),
@@ -6872,6 +6883,9 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
         return persist('removed', ignored=ignored)
 
     try:
+        group = workspaces.group_delivery(run)
+        if group and delivery.get('status')=='merged':
+            director_dispatch_helper().require_group_receipt(run,group)
         if run.get('stop_reason'):
             instruction = ('Resolve the active maintenance or Director hold before retrying'
                            if run.get('maintenance') or run.get('director_question_hold') else

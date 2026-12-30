@@ -638,6 +638,58 @@ class ReviewCycleTests(IsolatedGitFixture):
         record=pr.reconcile(self.record,self.snapshot)
         for change in [{'source_branch':'feature/other'},{'repo_id':'other'},{'remote':'other'},{'remote_id':'other-endpoint'},{'pr':{'id':'unrelated'}}]:
             with self.subTest(change=change),self.assertRaises(pr.ReviewError):pr.reconcile(record,{**self.snapshot,**change})
+    def test_group_publication_retains_grant_and_exact_reviewed_merge(self):
+        pid = 'e'*32
+        roots = ['one','two']
+        group = dict(task_ids=roots,ordered_roots=roots,required_dependency_ids=['required'],completed_dependency_ids=[],
+                     ready_scope='a'*64,repo_id=self.snapshot['repo_id'],queue_id='selected',target_branch='develop',
+                     members={k:'d'*64 for k in roots+['required']})
+        route = dict(assignment='group',run_id='parent',identity=dict(queue_id='selected'),ready_group=group)
+        instruction = 'Open the fixture PR.'
+        original = dict(pr=True,merge=False,owner_instruction=instruction,target_branch='develop')
+        policy = dict(run_id='child',target_branch='develop')
+        delivery = dict(authorization=original,directed_authorization=original,final_qualification=policy,
+                        publication='.skill-tree/history/publications/pub-'+pid+'.json',
+                        directed_remote=dict(remote='origin',expected_remote_sha256='f'*64))
+        run = dict(id='child',director_route=route,mode='all',implementation_operation='implement-all',
+                   snapshot=roots,admitted_task_ids=roots+['required'],delivery=delivery,
+                   workspace=dict(remote='origin',repo_id=self.snapshot['repo_id']))
+        ready = self.ready()
+        ready.update(publication_id=pid,final_qualification=policy)
+        ready['authorization']['instruction_digest'] = pr.digest(pr.instructions(pr.instruction_lines(instruction)))
+        pr.require_group_authority(run,ready)
+        self.assertTrue(pr.publication_complete(ready))
+        with self.assertRaises(ValueError):
+            pr.require_group_authority(run,dict(ready,authorization=dict(ready['authorization'],merge=True)))
+        with self.assertRaises(ValueError):
+            pr.require_group_merge(run,ready,pid)
+        original.update(merge=True,owner_instruction='Open and merge the fixture PR.')
+        ready['authorization'].update(merge=True,instruction_digest=pr.digest(
+            pr.instructions(pr.instruction_lines(original['owner_instruction']))))
+        snapshot = dict(self.snapshot,approved=True)
+        with self.assertRaisesRegex(ValueError,'final validation'):
+            pr.merge_gate(ready,snapshot)
+        # Model a confirmed provider observation independently of running a real suite.
+        approved = deepcopy(ready)
+        approved['merge_boundary'] = {k:snapshot[k] for k in ('head','base_oid','target_branch')}
+        with patch.object(pr.ws,'project_pause',return_value=dict(generation=1)), self.assertRaisesRegex(ValueError,'pause'):
+            pr.publication_operation(Path('.'),approved,snapshot,'merge',dict(operation='merge'))
+        outcome = dict(merged=True,sha='f'*40)
+        approved.update(status='merged',merge_commit=outcome['sha'],local_target_sync=dict(status='synchronized'),
+                        final_validation=dict(phase='qualified'),
+                        operations=dict(merge=dict(state='confirmed',result=outcome,reviewed_pair=approved['merge_boundary'])))
+        delivery.update(pr=snapshot['pr'],status='merged',merge_commit=outcome['sha'],order_completed=True,
+                        authorization=approved['authorization'],local_target_sync=approved['local_target_sync'])
+        for _ in range(2):
+            pr.require_group_merge(run,approved,pid)
+        for changed in (dict(head='1'*40),dict(base_oid='2'*40)):
+            with self.assertRaises(ValueError):
+                pr.require_group_merge(run,dict(approved,identity=dict(approved['identity'],**changed)),pid)
+        with self.assertRaises(ValueError):
+            pr.require_group_merge(run,dict(approved,operations={}),pid)
+        with self.assertRaises(ValueError):
+            pr.require_group_merge(run,dict(approved,final_validation={}),pid)
+
     def test_project_pause_blocks_publication_and_keeps_exact_receipt_recovery(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()

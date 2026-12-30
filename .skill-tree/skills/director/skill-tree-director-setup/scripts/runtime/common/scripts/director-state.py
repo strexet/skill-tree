@@ -585,12 +585,14 @@ def restrict_actors(rules, project, branch, effect, eligible):
             and ('eligible' not in limits or actor in limits['eligible'])]
 
 
-def require_ready_review(home, checkout, project, ids, grant, request):
+def require_ready_review(home, checkout, project, ids, grant, request, *, group=None):
     """Repeat the registered comparison using the actual assignment, grant and queue."""
     _require(isinstance(request, dict) and request.get('project_id') == project
              and request.get('route', 'director') == 'director' and request.get('operation') == 'skill-tree-full-cycle'
              and isinstance(request.get('executor_review'), dict) and set(request.get('task_ids', [])) == set(ids),
              'Supply the current project-route executor review request')
+    if group:
+        _require(request['task_ids']==ids and group['ordered_roots']==ids,'Restore the reviewed group order')
     authority = request['executor_review'].get('authority', {})
     _require(isinstance(authority, dict) and all(authority.get(k) == grant[k] for k in ('pr','merge','owner_instruction')),
              'Bind the executor review to the original owner grant')

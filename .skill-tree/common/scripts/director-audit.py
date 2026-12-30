@@ -677,7 +677,8 @@ class DirectorAudit:
         last_sequence = run_registry.get('event_sequences', {}).get(run_id, 0)
         if not selection.get('event_ids'):
             gaps.extend({**base, **gap} for gap in _missing_sequences(events, last_sequence))
-        status = {**base, 'checkpoint': _checkpoint(run, task_ids),
+        group = D.WF.workspaces.group_delivery(run)
+        status = {**base, **({'group_delivery':group} if group else {}), 'checkpoint': _checkpoint(run, task_ids),
                   'open_check_attempts': list(_pending_attempts(child, run_id, task_ids)),
                   'event_scope': 'selected' if selection.get('event_ids') else 'all',
                   'observed_events': len(events), 'last_recorded_sequence': last_sequence,

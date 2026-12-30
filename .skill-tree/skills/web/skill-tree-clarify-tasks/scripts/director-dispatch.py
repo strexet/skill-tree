@@ -123,7 +123,7 @@ def plan_dispatch_claims(parent, child, spec, director_id, plan_sha):
     effects = set(spec.get('effects', ()))
     intake = not task and 'intake' in effects
     process = (task.startswith('P-') or intake or 'pending_items' in spec['child']) and 'process' in effects
-    start = (task.startswith('T-') or process) and 'launch' in effects and spec['workspace'] == 'recorded-worktree'
+    start = ('ready_group' in spec['child'] or task.startswith('T-') or process) and 'launch' in effects and spec['workspace'] == 'recorded-worktree'
     envelope_value = {'schema': 1, 'director_id': director_id, 'assignment_id': spec['id'],
                       'queue_id': spec['area']['queue_id'], 'plan_sha256': plan_sha}
     claims = []
@@ -262,7 +262,10 @@ class ChildDispatch:
                      'Directed start requires exact task scope and internal authorization')
             if 'delivery_authorization' in self.payload:
                 grant = self.payload['delivery_authorization']
-                _require(mode == 'next' and isinstance(grant, dict)
+                group = (self.route or {}).get('ready_group')
+                grouped = (mode=='all' and selector is None and group and group['task_ids']==self.payload.get('snapshot_ids')
+                           and self.payload.get('full_cycle_delivery') is True and self.payload.get('expected_remote_sha256'))
+                _require((mode == 'next' and not group or grouped) and isinstance(grant, dict)
                          and grant.get('pr') is True and type(grant.get('merge')) is bool
                          and all(isinstance(grant.get(k), str) and grant[k].strip()
                                  for k in ('owner_instruction', 'target_branch')),
@@ -442,7 +445,7 @@ def route_plugins(root):
     return _digest(bindings)
 
 
-def route_parent(route):
+def route_parent(route, *, cleanup=False):
     _require(isinstance(route, dict) and wf.valid_id(route.get('run_id'), 'DR')
              and isinstance(route.get('root'), str) and Path(route['root']).is_absolute()
              and _sha(route.get('revision')), 'Invalid Director route receipt')
@@ -453,7 +456,8 @@ def route_parent(route):
     parent = json.loads(path.read_bytes())
     _require(parent.get('director_run_id') == route['run_id'] and parent['plan_sha256'] == route['plan_sha256']
              and parent['start_sha256'] == route['start_sha256'], 'Director route revision changed')
-    _require(parent['phase'] == 'running', 'Director route is paused or closed')
+    _require(parent['phase'] == 'running' or cleanup and parent['phase']=='completed',
+             'Director route is paused or closed')
     if route['registered']:
         _require(wf.valid_id(route['objective'], 'OB'), 'Invalid route objective')
         ledger = _route_file(root / '.skill-tree/director/objectives' / (route['objective'].lower() + '.json'))
@@ -531,6 +535,17 @@ def guard_ready(store, run, action, target):
     return review['review_sha256']
 
 
+def require_group_receipt(run, group):
+    route = run['director_route']
+    parent = route_parent(route, cleanup=True)
+    assignment = parent['assignments'][route['assignment']]
+    receipt = assignment.get('completed') or {}
+    _require(assignment['dispatches']['start']['route']==route
+             and receipt.get('merge_commit')==run['delivery'].get('merge_commit')
+             and all(receipt.get(key)==value for key,value in group.items()),
+             'Complete the grouped Director assignment before retrying cleanup-worktree')
+
+
 def guard_route(store, run, action, *, target=None):
     if run and ('director_ready' in run or 'director_ready_sha256' in run):
         return guard_ready(store,run,action,target)
@@ -551,8 +566,17 @@ def guard_route(store, run, action, *, target=None):
              and receipt['route_revision'] == run.get('director_effect_revision') == start.get('route_revision')
              and matches_start_workspace(store, run, receipt), 'Director route workspace or branch changed')
     original = receipt['result']
+    if 'ready_group' in route:
+        wf.workspaces.group_delivery(run)
+        _require(original['delivery']['authorization']==run['delivery'].get('directed_authorization'),
+                 'The original group delivery grant changed')
+        wf.workspaces.verify_delivery_remote(store.root,run['delivery']['directed_remote'])
+        _require(original['admitted_task_ids']==run['admitted_task_ids']
+                 and original['delivery']['directed_remote']==run['delivery']['directed_remote'],
+                 'Restore the exact grouped child and remote')
     _require(all(original.get(k) == run.get(k) for k in ('mode', 'snapshot', 'implementation_operation'))
-             and original.get('delivery', {}).get('authorization') == run.get('delivery', {}).get('authorization'),
+             and original.get('delivery', {}).get('authorization') == run.get('delivery', {}).get(
+                 'directed_authorization' if 'ready_group' in route else 'authorization'),
              'Director route skill, task scope or grant changed')
     plan = assignment['executor_plan']
     _require(_digest(plan) == assignment['accepted_revision']

@@ -1319,6 +1319,33 @@ def workspace_owner_token(run, *, required=False):
     return token
 
 
+def group_delivery(run):
+    route = run.get('director_route') or {}
+    group = route.get('ready_group')
+    if not group:
+        return None
+    delivery = run['delivery']
+    current = delivery.get('authorization',{})
+    frozen = delivery.get('directed_authorization',{})
+    remote = delivery.get('directed_remote',{})
+    if (run['mode']!='all' or run['implementation_operation']!='implement-all'
+            or run['snapshot']!=group['task_ids']
+            or set(run['admitted_task_ids'])!=set(group['members'])|set(group['completed_dependency_ids'])
+            or run['workspace']['repo_id']!=group['repo_id'] or route['identity']['queue_id']!=group['queue_id']
+            or any(current.get(key)!=frozen.get(key) for key in ('target_branch','pr','merge'))
+            or current.get('target_branch')!=group['target_branch']
+            or current.get('pr') is not True or type(current.get('merge')) is not bool
+            or remote.get('remote')!=run['workspace']['remote'] or not remote.get('expected_remote_sha256')):
+        raise RunError('Restore the original Ready group, target and separate delivery grants')
+    publication = re.fullmatch(r'\.skill-tree/history/publications/pub-([0-9a-f]{32})\.json',
+                               delivery.get('publication') or '')
+    return dict(assignment=route['assignment'],director_run_id=route['run_id'],child_run_id=run['id'],
+                ready_scope=group['ready_scope'],roots=group['ordered_roots'],required=group['required_dependency_ids'],
+                completed_dependencies=group['completed_dependency_ids'],target=group['target_branch'],
+                outcome_ids=run.get('completion_refs',{}),publication_id=publication[1] if publication else None,
+                status=delivery.get('status'),pr=True,merge=current['merge'])
+
+
 def director_dispatched(run):
     # Before off-lock provisioning, a token was issued exclusively to Director starts.
     return bool(run.get('dispatch_workspace_sha256') or
