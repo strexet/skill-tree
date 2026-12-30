@@ -26,6 +26,7 @@ RUN.D = DIRECTOR
 RUN.QUESTIONS = QUESTIONS
 QUESTIONS.wf = DIRECTOR.WF
 WF = DIRECTOR.WF
+WS = WF.workspaces
 DISPATCH = WF.director_dispatch_helper()
 FIXTURE = load('director_dispatch_fixture', Path(__file__).with_name('test-director-dispatch-receipts.py'))
 
@@ -150,6 +151,104 @@ class RunDecisionTests(unittest.TestCase):
         self.assertNotIn('release',released['assignments']['independent'])
         self.assertNotIn(self.task_id,self.child().load()['run_registry']['claims'])
         self.assertEqual(WF.select(WF.parse(self.child().text()),self.task_id)['id'],self.task_id)
+
+    def project_pause(self):
+        return dict(project_id='art', queue_id=self.fixture.queue, repo_id=WS.repo_id(self.fixture.root),
+                    generation=1, owner=self.launch['owner'], reason='Switch to urgent work',
+                    release_actor='petr', release_condition='Confirm next steps')
+
+    def test_project_pause_is_durable_scoped_and_preserves_receipts(self):
+        self.start_child()
+        other,_ = self.fixture.fixture('other-project')
+        request = self.project_pause()
+        before = self.child_checkpoint()
+        with patch.object(WF.Store,'commit',side_effect=ValueError('interrupted')):
+            with self.assertRaisesRegex(ValueError,'interrupted'):
+                RUN.pause_project(self.child(),request)
+        with self.assertRaisesRegex(ValueError,'project pause'):
+            WS.guard_project(self.worktree,'commit')
+        pause = RUN.pause_project(self.child(),request)
+        self.assertEqual(pause,RUN.pause_project(self.child(),request))
+        self.assertIn(self.child_run,pause['snapshot']['runs'])
+        self.assertIn(self.child_run,pause['pending'])
+        self.assertEqual(self.child_checkpoint(),before)
+        self.assertEqual(self.fixture.observe('start')['receipt']['receipt_sha256'],self.start_receipt)
+        with self.assertRaisesRegex(ValueError,'project pause'):
+            WF.begin_task(WF.Store(self.worktree,self.child_run),dict(task_id=self.task_id))
+        with self.assertRaisesRegex(ValueError,'project pause'):
+            WS.create_task_commit(self.worktree,{}, {}, self.task_id, 'Held commit')
+        with self.assertRaises(ValueError):
+            RUN.pause_project(self.child(),dict(request,release_actor='unknown'))
+        self.assertIsNone(WS.guard_project(other,'launch'))
+        self.assertIsNone(WS.update_request(self.fixture.root))
+        self.assertEqual(WS.project_pause(self.worktree),pause)
+        ack = dict(generation=1,participant=self.child_run,checkpoint=pause['pending'][self.child_run],
+                   actor='executor',reference='worker-handoff')
+        with self.assertRaises(ValueError):
+            RUN.acknowledge_pause(self.child(),dict(ack,checkpoint='0'*64))
+        receipt = RUN.acknowledge_pause(self.child(),ack)
+        self.assertEqual(receipt,RUN.acknowledge_pause(self.child(),ack))
+        latest = WS.project_pause(self.worktree)
+        self.assertEqual(latest['snapshot'],pause['snapshot'])
+        self.assertEqual(RUN.pause_status(latest,latest['snapshot'])['status'],'checkpointed')
+        changed = deepcopy(latest['snapshot'])
+        changed['in_flight']['push'] = 'provider-acknowledgement'
+        self.assertEqual(RUN.pause_status(latest,changed)['status'],'pending')
+
+    def test_pause_keeps_each_run_and_observes_terminal_publication(self):
+        self.start_child()
+        def direct(request):
+            return {k:v for k,v in request.items() if k!='director_dispatch'}
+        pending = WF.intake(self.child(),dict(direct(self.fixture.pending()),title='Review the second path'))
+        proposal = direct(self.fixture.process_request(pending['id']))
+        proposal['tasks'][0]['title'] = 'Check another path'
+        other = WF.process(self.child(),proposal)['created_ids'][0]
+        second = WF.start(self.child(),'next',other,None,direct(self.fixture.start_request('second')))
+        pid = 'f'*32
+        path = self.fixture.root/'.skill-tree/history/publications'/('pub-'+pid+'.json')
+        path.parent.mkdir(parents=True,exist_ok=True)
+        record = dict(publication_id=pid,identity=dict(head='a'*40),status='pr-ready',
+                      operations=dict(merge=dict(state='prepared',request_digest='c'*64)))
+        path.write_text(WF.dump(record))
+        pause = RUN.pause_project(self.child(),self.project_pause())
+        self.assertEqual(set(pause['snapshot']['runs']),{second['id'],self.child_run})
+        self.assertIn(pid+'/merge',pause['snapshot']['in_flight'])
+        self.assertEqual(RUN.pause_status(pause,pause['snapshot'])['status'],'pending')
+        record.update(status='merged',merge_commit='d'*40)
+        record['operations']['merge'].update(state='confirmed',result={'oid':'d'*40})
+        record['final_validation'] = dict(attempts=dict(verify=dict(status='prepared')))
+        path.write_text(WF.dump(record))
+        busy = RUN.project_checkpoint(self.child())
+        self.assertIn(pid+'/verify',busy['in_flight'])
+        self.assertNotIn(pid,busy['terminal'])
+        record['final_validation']['attempts']['verify']['status'] = 'passed'
+        path.write_text(WF.dump(record))
+        status = RUN.pause_status(pause,RUN.project_checkpoint(self.child()))
+        self.assertIn(pid,status['terminal'])
+        self.assertEqual(set(status['pending']),{second['id'],self.child_run})
+        with self.assertRaisesRegex(ValueError,'project pause'):
+            WF.advance(WF.Store(self.fixture.base/'second',second['id']))
+        with self.assertRaisesRegex(ValueError,'project pause'):
+            WF.hook_action(self.child(),'hook-start',{})
+
+    def test_pause_retains_worker_cleanup_after_controller_retirement(self):
+        self.start_child()
+        path = self.fixture.root/'.skill-tree/history/worker-handoffs'/(self.child_run.lower()+'.json')
+        path.parent.mkdir(parents=True,exist_ok=True)
+        receipt = dict(run_id=self.child_run,slots=dict(primary=[dict(worker_id='worker')]))
+        path.write_text(WF.dump(receipt))
+        pause = RUN.pause_project(self.child(),self.project_pause())
+        key = self.child_run.lower()+'/primary'
+        self.assertIn(key,pause['pending'])
+        receipt['slots']['primary'][0]['cleanup'] = {'reference':'completed'}
+        path.write_text(WF.dump(receipt))
+        store = self.child()
+        state = store.load()
+        del state['run_registry']['runs'][self.child_run]
+        with patch.object(store,'load',return_value=state):
+            status = RUN.pause_status(pause,RUN.project_checkpoint(store))
+        self.assertIn(key,status['terminal'])
+        self.assertNotIn(key,status['pending'])
 
     def test_owner_releases_child(self):
         self.check_release(False)

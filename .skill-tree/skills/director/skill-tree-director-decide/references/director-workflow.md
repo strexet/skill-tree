@@ -42,6 +42,12 @@ Status retains the accepted revision and any advisory warning. Use `reporting_no
 
 After `run-pause`, inspect `run-status` for each remaining executor and the matching `resume_plan`. Review the current checkpoints, including launches awaiting confirmation. For `run-resume` pass the exact approved mapping of assignment IDs to reviewed proposals as `executor_plans` with the current run digest. A changed checkpoint requires a new review. A resumed executor keeps the original launch receipt. A queue-only assignment has no executor proposal. An explicit direct Core request remains separate.
 
+## Project pause boundaries
+
+A project pause belongs to one canonical repository and queue. A requested generation already prevents new launches, including linked worktrees. A held generation records the queue snapshot, run checkpoints, workers, resources, blockers and publication operations. A pending acknowledgement or unresolved effect means work may still be in flight. Inspect the original receipt before reporting a confirmed checkpoint.
+
+The project hold leaves named run pauses, installation coordination and owner decisions intact. Read-only inspection and confirmation of an original prepared effect remain available. Before every host push, PR change or merge, recheck the project hold through the original publication operation. Never repeat an unconfirmed provider effect. A local barrier cannot cancel a request already sent to a provider.
+
 ## Identify the person who can release a hold
 
 Inspect `blockers` in Director status, the assignment in `run-status` or the Core What's Next view. Check the queue and task scope, source digest, first observation, age in seconds, responsible party, eligible and excluded actors, release condition and next action. An unknown legacy hold needs investigation. A long wait never transfers responsibility to the owner.

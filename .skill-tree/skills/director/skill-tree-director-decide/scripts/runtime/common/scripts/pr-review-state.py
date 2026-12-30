@@ -3344,6 +3344,7 @@ def final_validation_transition(store, record, snapshot, request):
             if ws.local_git(root, 'check-ignore', '--quiet', '--', path,
                             accepted=(0, 1), literal_pathspecs=False).returncode:
                 raise ReviewError(f'Git must ignore final validation receipt path {path} before preparation')
+        ws.guard_project(store.root,'final validation launch')
         attempts[attempt_id] = {'candidate': candidate, 'checkout': checkout, 'status': 'prepared',
                                 'registration': registration}
     else:
@@ -3673,6 +3674,7 @@ class GitHub:
         if existing:
             if existing.get('merged_at'):
                 return existing
+            ws.guard_project(self.root,'PR update')
             result = self.gh('api', '--method', 'PATCH', endpoint + '/' + str(existing['number']),
                              '-f', 'title=' + title, '-f', 'body=' + body)
         else:
@@ -3680,6 +3682,7 @@ class GitHub:
             foreign = self.head_repository != self.repository
             label = owner + ':' + source if foreign else source
             extra = ('-f', 'head_repo=' + name) if foreign and owner == self.repository.split('/')[0] else ()
+            ws.guard_project(self.root,'PR creation')
             result = self.gh('api', '--method', 'POST', endpoint, '-f', 'head=' + label, *extra, '-f', 'base=' + target,
                              '-f', 'title=' + title, '-f', 'body=' + body, '-F', 'draft=' + str(draft).lower())
         if not self._matches(result, source, target) or (expected_head and result['head'].get('sha') != expected_head):
@@ -3693,6 +3696,7 @@ class GitHub:
         if matches:
             if matches[0]['body']!=body+'\n\n'+marker:raise ReviewError('Existing comment marker has different content; reconcile before a new operation')
             return matches[0]
+        ws.guard_project(self.root,'PR comment')
         return self.gh('api','--method','POST',endpoint,'-f','body='+body+'\n\n'+marker)
     def pull_view(self, number):
         repo = self.host + '/' + self.repository if self.host else self.repository
@@ -3851,6 +3855,7 @@ class GitHub:
     def _merge_expected_head(self,number,head,method):
         if method not in {'merge','squash','rebase'}:raise ReviewError('Repository-approved merge method required')
         try:
+            ws.guard_project(self.root,'merge')
             return self.gh('api','--method','PUT','repos/'+self.repository+'/pulls/'+str(number)+'/merge',
                            '-f','sha='+head,'-f','merge_method='+method)
         except ReviewError as error:
@@ -4066,6 +4071,11 @@ def verify_creation_repository(root, record, pull):
 
 
 def publication_operation(root, record, snapshot, key, request, result=None):
+    existing = record.get('operations',{}).get(key)
+    if not existing or (result is None and existing.get('result') is None):
+        ws.guard_project(root,'publication operation')
+    elif result is not None and existing['request_digest']!=digest(request):
+        raise ReviewError('Publication operation key replay conflicts with the original request')
     if isinstance(request, dict) and request.get('operation') == 'merge':
         pair = record.get('operations', {}).get(key, {}).get('reviewed_pair')
         if pair and snapshot.get('state') == 'OPEN' and any(snapshot.get(k) != pair[k] for k in ('head', 'base_oid', 'target_branch')):

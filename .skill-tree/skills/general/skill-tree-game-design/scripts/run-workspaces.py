@@ -380,6 +380,53 @@ def canonical(root):
     return owner
 
 
+PAUSE_HISTORY = '.skill-tree/artifacts/project-pauses'
+
+
+def pause_file(root, generation):
+    if type(generation) is not int or not 1 <= generation < 10**12:
+        raise RunError('Select a positive project pause generation')
+    return Path(root)/PAUSE_HISTORY/f'{generation:012d}.json'
+
+
+def pause_record(root, generation=None):
+    root = Path(root)
+    folder = root/PAUSE_HISTORY
+    if folder.resolve()!=folder:
+        raise RunError('Unsafe project pause storage')
+    if generation is None:
+        if not folder.exists():
+            return None
+        if not folder.is_dir():
+            raise RunError('Restore project pause records')
+        entries = sorted(folder.glob('*.json'))
+        if not entries:
+            return None
+        if not re.fullmatch('[0-9]{12}',entries[-1].stem):
+            raise RunError('Unknown project pause record')
+        generation = int(entries[-1].stem)
+    path = pause_file(root,generation)
+    if path.is_symlink() or not path.is_file():
+        raise RunError('Restore the original project pause')
+    record = json.loads(path.read_bytes())
+    if (record.get('schema')!=1 or record.get('generation')!=generation
+            or record.get('phase') not in ('requested','held','released')
+            or not re.fullmatch('[0-9a-f]{64}',record.get('request_sha256',''))):
+        raise RunError('Reconcile the recorded project pause')
+    return record
+
+
+def project_pause(root):
+    record = pause_record(canonical(root))
+    return record if record and record['phase']!='released' else None
+
+
+def guard_project(root, effect):
+    record = project_pause(root)
+    if record:
+        raise RunError('Active project pause '+str(record['generation'])+' prevents '+effect)
+
+
 # A worker acknowledges only a named participant at a boundary outside both writers.
 # The workflow record itself remains intact, including existing reservations and owner questions.
 UPDATE_REQUEST = '.skill-tree/.update-request.json'
@@ -1134,6 +1181,7 @@ def reserved_start_path(store, run, payload, *, title, goal):
 
 
 def provision(store, run, payload, *, title, goal):
+    guard_project(store.root,'workspace launch')
     """Reserve claims first; interrupted provisioning retains the same run ID."""
     # Linked registration requires a supported environment. Check before remote lookup or fetch.
     local_git_environment()
@@ -1308,6 +1356,7 @@ def create_reserved(store, run, path):
     token = workspace_owner_token(run, required=True)
     just_created = not path.exists()
     if just_created:
+        guard_project(store.root,'worktree creation')
         git(store.root, 'worktree', 'add', '--lock', '--reason', token,
             '-b', spec['branch'], path, spec['base_commit'])
     return creation_owner(store, run, path, just_created=just_created)
@@ -3278,6 +3327,7 @@ def task_review_identity(baseline, candidate, task_content):
 
 
 def create_task_commit(root, baseline, candidate, task_id, title, trailers=(), *, body=''):
+    guard_project(root,'commit')
     signing=local_git_policy(root, merge=False, signed=True, scoped_paths=candidate.get('paths', ()))
     if hidden_install(root) is None:
         trailers = [f'Skill-Tree-Task: {task_id}', *trailers]
@@ -3341,6 +3391,7 @@ def apply_task_commit(root, baseline, candidate, commit):
                 with prepare_ref_update(root, baseline['head'], commit, hooks) as process:
                     if checked_out_branch(root)['ref'] != baseline['ref']:
                         raise RunError('The exact Git task branch changed before commit')
+                    guard_project(root,'Git ref update')
                     output, _ = process.communicate('commit\n', timeout=45)
                     if process.returncode or output != 'commit: ok\n':
                         raise RunError('Recover the original prepared task commit before retry')
@@ -3532,6 +3583,7 @@ def current_target_checkout(root, attempt, *, create=False):
 
 
 def current_target_commit(root, attempt, tree):
+    guard_project(root,'integration commit')
     signing = local_git_policy(root, merge=False, signed=True)
     return local_git_text(root, 'commit-tree', tree, signing, '-p', attempt['target_head'],
                           '-p', attempt['source']['source_head'], '-m', 'Skill Tree integration '+attempt['id'])
@@ -3557,6 +3609,7 @@ def apply_current_target_candidate(area, attempt, candidate):
         if actual['head'] != candidate['commit']:
             with tempfile.TemporaryDirectory(dir=index.parent, prefix='integration-seal-') as hooks:
                 with prepare_ref_update(area, actual['head'], candidate['commit'], hooks) as process:
+                    guard_project(area,'Git ref update')
                     output, _ = process.communicate('commit\n', timeout=45)
                     if process.returncode or output != 'commit: ok\n':
                         raise RunError('Recover the exact prepared integration candidate before retry')
@@ -3797,6 +3850,7 @@ def run_local_merge(root, source_root, preparation, *, fast_forward=False, check
                         raise RunError('Incoming path has a tracked worktree collision after index refresh: ' + repr(relative))
                 if result.returncode:
                     raise RunError('Could not refresh stat metadata for the verified incoming files')
+            guard_project(source_root,'local integration')
             merge = source_head if fast_forward else local_git_text(
                 root, 'commit-tree', preparation['source_tree'], signing, '-p', target_head,
                 '-p', source_head, '-m', f'Merge {source_ref} into {target_ref}')
@@ -3811,6 +3865,7 @@ def run_local_merge(root, source_root, preparation, *, fast_forward=False, check
                 local_git(root, *checkout, '-n', target_head, merge, index=index)
                 local_git(root, *checkout, target_head, merge, index=index)
                 try:
+                    guard_project(source_root,'Git ref update')
                     output, _ = process.communicate('commit\n', timeout=45)
                     if process.returncode or output != 'commit: ok\n':
                         raise RunError('The exact prepared Git ref transaction did not confirm the merge')

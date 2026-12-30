@@ -1344,6 +1344,32 @@ class DirectorRegistry:
                 area['routing']['status'] = 'verified'
         return {'director_id': payload['director_id'], 'prepared_preview_sha256': prepared, 'areas': areas}
 
+    def pause_scope(self, project_id):
+        registry, bindings, _ = self._load()
+        area = (registry or {}).get('areas',{}).get(project_id)
+        _require(area and area['scope']=='.' and area['role']!='source-maintenance'
+                 and {'status','preview','launch'} <= set(area['allowed_effects']),
+                 'Select the exact registered whole project with status, preview and launch authority')
+        checkout = _objective_helper()._child_root(registry,bindings,project_id)
+        store = WF.Store(checkout,neutral=True)
+        _require(store.root==checkout and WS.repo_id(checkout)==area['repo_id']
+                 and WS.runtime(checkout)['queue_id']==area['queue_id'], 'Reconcile the registered project identity')
+        return store, dict(project_id=project_id,queue_id=area['queue_id'],repo_id=area['repo_id'])
+
+    def pause_agents(self, queue_id):
+        agents = {}
+        for file in sorted(_safe_path(self.root,'.skill-tree/director/runs').glob('dr-*.json')):
+            state,_ = _read(self.root,file.relative_to(self.root).as_posix())
+            for key,unit in state.get('supervision',{}).get('units',{}).items():
+                row = unit['attempts'][str(unit['current_generation'])]
+                launch = state['assignments'][unit['assignment_id']]['dispatches']['start']
+                if launch.get('route',{}).get('identity',{}).get('queue_id')==queue_id:
+                    agents[state['director_run_id']+'/'+key] = dict(role=unit['role'],actor=row['actor_id'],
+                        generation=row['generation'],run_id=unit['child_run_id'],checkpoint=_digest(row),
+                        terminal=row['status'] in ('stopped','completed'),
+                        task_id=unit['task_id'],parent_phase=state['phase'])
+        return agents
+
     def _refresh_project(self, project_id, *, receipt_recovery=False):
         _require(_token(project_id), 'Select an exact registered project for profile refresh')
         registry, bindings, hashes = self._load()

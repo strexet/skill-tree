@@ -1475,6 +1475,7 @@ def intake(store,payload):
         if dispatch:
             replay=dispatch.observed(store)
             if replay is not None:return replay
+            workspaces.guard_project(store.root,'directed intake')
         batched='items' in payload
         if batched and set(payload)-{'items','intake_batch_id','expected_source_hash','full_cycle_partition'}:
             raise WorkflowError('Batch input permits items, intake batch identity and source guard')
@@ -2150,6 +2151,7 @@ def process(store,payload,*,reviewed_proposal=None):
         with store.lock():
             replay=dispatch.observed(store)
             if replay is not None:return replay
+            workspaces.guard_project(store.root,'directed process')
             store.guard(payload['expected_source_hash'])
     if {'topic', 'intake_batch_ids', 'group'} & payload.keys():
         raise WorkflowError('Resolve group filters before processing and pass the exact Pending IDs and source hash')
@@ -2167,6 +2169,7 @@ def process(store,payload,*,reviewed_proposal=None):
         if dispatch:
             replay=dispatch.observed(store)
             if replay is not None:return replay
+            workspaces.guard_project(store.root,'directed process')
         store.guard(payload.get('expected_source_hash'))
         text=store.text();state=store.load(text)
         if 'process_ahead' in payload:
@@ -3800,6 +3803,7 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
                     replay=dispatch.observed(store)
                     if replay is not None:return replay
             raise
+    workspaces.guard_project(store.root,'controller launch')
     pre_tasks,pre_chosen,pre_snapshot=_start_selection(store,mode,selector,options)
     for tid in dependency_scope(pre_tasks,{'snapshot':pre_snapshot}):prepare_hook_admission(store,scope=tid)
     with store.lock():
@@ -3817,6 +3821,7 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
         if not registry and state['active_run'] is not None: raise WorkflowError('Active run exists; resume the recorded run')
         if not registry and (operation or workspaces.common_dir(store.root)):
             raise WorkflowError('Git controllers require workspace-setup before start')
+        workspaces.guard_project(store.root,'controller launch')
         tasks,chosen,snapshot=_start_selection(store,mode,selector,options,text)
         start_sha=digest(dump({**request,'resolved':options,'admission':admission}).encode())
         retained=None
@@ -3952,6 +3957,7 @@ def execution_run(run):
 
 def focus_maintenance(store,payload):
     """Bound explicitly requested non-product work while preserving a stopped controller."""
+    workspaces.guard_project(store.root,'maintenance focus')
     if workspaces.initial_profile_pending(store.load()['active_run']):
         raise WorkflowError('Complete the initial worktree profile before maintenance focus')
     admission=admit_profile(store)
@@ -4371,6 +4377,7 @@ def completed_revalidation_handoff(store,root,gap,state,completed,candidates):
 def advance(store):
     # Prepare hook scopes after installation. Share the wait budget with the
     # writer and refuse a new installer before repeating selection under lock.
+    workspaces.guard_project(store.root,'advance')
     wait_seconds = store.wait_for_installation()
     next_task(store)
     with store.lock(wait_seconds=wait_seconds):
@@ -10807,6 +10814,7 @@ def verify_build_launch(store,payload):
             deadline=datetime.fromisoformat(permission['deadline_utc'].replace('Z','+00:00'))
             if (deadline-datetime.now(timezone.utc)).total_seconds()<=permission['cleanup_seconds']:
                 raise WorkflowError('The original build launch deadline lacks a cleanup reserve')
+        workspaces.guard_project(store.root,'build launch')
         launch=run_build_guard('verify_launch',store,preflight,attempt['attempt_id'],changes)
         if file_hash(profile_path)!=profile_hash:
             raise WorkflowError('The owned recipe profile changed during build launch verification')
@@ -11485,6 +11493,7 @@ def assert_scope(store,state,tasks,tid,*,task_checkout=True,withdrawing=False):
         workspaces.require_task_checkout(store.source_root,baseline,progress.get('task_git_attempt',{}).get('commit'))
 
 def begin_task(store,payload):
+    workspaces.guard_project(store.root,'task admission')
     clarification_admission(store,payload['task_id'])
     # Standalone admission occurs once at the implementation boundary; controller leaves reuse the admitted profile.
     state=store.load();admission=execution_run(state['active_run']).get('admission') if state['active_run'] else admit_profile(store)
@@ -11492,6 +11501,7 @@ def begin_task(store,payload):
     with store.lock():
         text=store.text();state=store.load(text);task=resolve(parse(text),[payload['task_id']],'Prioritized Next Changes')[0]
         require_retarget_reconciliation(store,state['active_run'])
+        workspaces.guard_project(store.root,'task admission')
         require_external(task)
         if task['status']!='Ready':raise WorkflowError('Selected task has blocking questions')
         clarification_admission(store,task['id'])
@@ -12289,6 +12299,7 @@ def reconcile_check(store,payload):
 def prepare_check(store,payload, *, local_runner=None):
     with store.lock():
         text=store.text();state=store.load(text);task,check=get_check(store,state,payload);entry=state['task_progress'].get(task['id'])
+        workspaces.guard_project(store.root,'check preparation')
         if task.get('status')=='Blocked pending answers':processing_helper().guard_implementation_progress(store,task)
         if task.get('completed_contract') and not entry:
             completed = next(item for item in store.outcomes() if item['task_id']==task['id'] and item['disposition']=='completed')
@@ -12672,6 +12683,7 @@ def local_check_execution(argv,root,deadline,on_deadline):
     if seconds<=0:
         expire()
         raise WorkflowError('The local check execution deadline expired')
+    workspaces.guard_project(root,'validation launch')
     with subprocess.Popen(argv,cwd=root,env=local_check_runner_environment(),
                           stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.STDOUT) as child:
         try:
@@ -13012,6 +13024,7 @@ def run_check(store,payload):
     launch={'assertion':check['assertion'],'cheaper_evidence_insufficient':'An executed check supplies current task evidence.',
             'authorization':payload['authorization'],'project_root':str(store.source_root),
             'deadline_utc':payload['deadline_utc'],'cleanup_seconds':reserve,'execution_profile':'owned-local-check'}
+    workspaces.guard_project(store.root,'validation launch')
     child=subprocess.Popen([sys.executable,'-B',str(Path(__file__).resolve()),'_local-check-child'],
                            cwd=store.source_root,env=local_check_runner_environment(),start_new_session=True,
                            stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
@@ -13371,6 +13384,7 @@ def guard_reused_review_checks(store, frame, *, verify_candidate=False):
             review_check_evidence(store, frame['identity'], scope)
 
 def resume_task(store,payload):
+    workspaces.guard_project(store.root,'task resumption')
     if not isinstance(payload.get('resolution'),str) or not payload['resolution'].strip():raise WorkflowError('Explicit resumption requires the resolved condition and evidence')
     if workspaces.initial_profile_pending(store.load()['active_run']):
         raise WorkflowError('Complete the verified initial worktree profile before resuming a task')
@@ -14397,6 +14411,8 @@ def _hook_register(store,writes,ctx,chain_id):
 
 
 def hook_action(store,command,payload,*,private_delivery_provider=None,private_delivery_sink=None):
+    if command in {'hook-start','hook-prepare','hook-invoke'}:
+        workspaces.guard_project(store.root,'plugin invocation')
     if command in {'hook-start','hook-prepare','hook-invoke'} and workspaces.update_request(store.root):
         raise InstallationLockBusy('An update is draining the queue. Defer new plugin effects')
     if not isinstance(payload,dict):raise WorkflowError('Hook operations require a structured payload')
@@ -16236,6 +16252,8 @@ def worker_handoff(store, payload):
         fields['record'].add('observation')
     if not isinstance(action, str) or set(payload) != fields.get(action):
         raise WorkflowError('Worker handoff requires an exact status, preview, assign, record or incorporate payload')
+    if action in ('assign','bind-worker','incorporate'):
+        workspaces.guard_project(store.root,'worker '+action)
     caller = store.source_root
     relative = '.skill-tree/history/worker-handoffs/' + store.run_id.lower() + '.json'
     path = store.owned(relative)

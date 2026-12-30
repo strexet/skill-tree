@@ -161,6 +161,108 @@ class ResourceUnavailable(ValueError):
     """A pre-dispatch check found a held resource."""
 
 
+def project_checkpoint(store, agents=None):
+    helper = D.WF.owned_module('project_pause_activity',Path(__file__).with_name('update-coordination.py'))
+    view = helper.project_snapshot(store,D.WF)
+    if agents:
+        for key,row in agents.items():
+            if row.get('terminal'):
+                view['terminal'][key] = row['checkpoint']
+            else:
+                view['workers'][key] = row
+    return view
+
+
+def pause_participants(snapshot):
+    return {name:row['checkpoint'] for group in ('runs','workers','publications')
+            for name,row in snapshot[group].items()}
+
+
+def pause_project(store, request, *, agents=None):
+    """Signal the canonical owner before waiting for a writer. Replay the original checkpoint."""
+    D._object(request,{'project_id','queue_id','repo_id','generation','owner','reason','release_actor','release_condition'})
+    _host_owner(request['owner'])
+    root = store.root
+    generation = request['generation']
+    path = D.WS.pause_file(root,generation)
+    relative = path.relative_to(root).as_posix()
+    locator = D.WS.runtime(root)
+    D._require(root==store.source_root==D.WS.canonical(root) and locator and locator['queue_id']==request['queue_id']
+               and D.WS.repo_id(root)==request['repo_id'] and D._token(request['project_id'])
+               and D._token(request['release_actor']) and all(_supervision_text(request[k]) and len(request[k])<=512
+               for k in ('reason','release_condition')), 'Select a canonical project and scoped pause authority')
+    previous = D.WS.pause_record(root)
+    key = D._digest(request)
+    if not previous or previous['generation']<generation:
+        D._require(generation==(previous or {}).get('generation',0)+1 and (not previous or previous['phase']=='released'),
+                   'Resolve the current project pause before another generation')
+        proposed = dict(request,schema=1,phase='requested',requested_at=D.WF.now(),request_sha256=key)
+        try:
+            D.WS.atomic(path,proposed,exclusive=True)
+        except FileExistsError:
+            pass
+    original = D.WS.pause_record(root,generation)
+    D._require(original['request_sha256']==key,'Project pause generation belongs to another request')
+    if original['phase']!='requested':
+        return original
+    with store.lock(local_delivery=dict(kind='project-pause',sha256=key)):
+        store.owned(relative)
+        current = D.WS.pause_record(root,generation)
+        D._require(current['request_sha256']==key,'Project pause request changed')
+        if current['phase']!='requested':
+            return current
+        snapshot = project_checkpoint(store,agents)
+        D._require(snapshot['queue_id']==current['queue_id'],'Restore the original project queue')
+        record = dict(current,phase='held',captured_at=D.WF.now(),snapshot=snapshot,
+                      pending=pause_participants(snapshot),acknowledgements={})
+        store.commit({relative:D.WF.dump(record)})
+        return record
+
+
+def pause_status(record, snapshot):
+    participants = pause_participants(snapshot)
+    receipts = record['acknowledgements']
+    expected = {**record['pending'],**participants}
+    terminal = {key:snapshot['terminal'][key] for key in expected.keys()-participants.keys() if key in snapshot['terminal']}
+    waiting = {key:value for key,value in expected.items() if key not in terminal and
+               (key not in participants or receipts.get(key,{}).get('checkpoint')!=value)}
+    return dict(pending=waiting, terminal=terminal, in_flight=snapshot['in_flight'], confirmed=sorted(set(participants)-set(waiting)),
+                status='pending' if waiting or snapshot['in_flight'] else 'checkpointed')
+
+
+def acknowledge_pause(store, request, *, agents=None):
+    D._object(request,{'generation','participant','checkpoint','actor','reference'})
+    D._require(D._sha(request['checkpoint']) and D._token(request['actor']) and D._token(request['reference']),
+               'Provide the exact observed checkpoint and actor evidence')
+    root = store.root
+    key = request['participant']
+    generation = request['generation']
+    relative = D.WS.pause_file(root,generation).relative_to(root).as_posix()
+    identity = D._digest(request)
+    with store.lock(local_delivery=dict(kind='project-pause-ack',sha256=identity)):
+        store.owned(relative)
+        record = D.WS.project_pause(root)
+        D._require(record and record['generation']==generation and record['phase']=='held',
+                   'Select the current held project generation')
+        snapshot = project_checkpoint(store,agents)
+        D._require(snapshot['queue_id']==record['queue_id'] and not snapshot['in_flight']
+                   and pause_participants(snapshot).get(key)==request['checkpoint'],
+                   'Reconcile in-flight effects and inspect the current participant checkpoint')
+        worker = snapshot['workers'].get(key,{})
+        D._require(not worker.get('actor') or request['actor']==worker['actor'],
+                   'Require the named worker acknowledgement')
+        prior = record['acknowledgements'].get(key)
+        if prior and prior['checkpoint']==request['checkpoint']:
+            D._require(prior['request_sha256']==identity,'Another acknowledgement owns the checkpoint')
+            return prior
+        receipt = dict(request,request_sha256=identity,recorded_at=D.WF.now())
+        if prior:
+            record.setdefault('acknowledgement_history',[]).append(prior)
+        record['acknowledgements'][key] = receipt
+        store.commit({relative:D.WF.dump(record)})
+        return receipt
+
+
 class DirectorRun:
     def __init__(self, registry, frozen_plan, check_area, current_plan=None, verify_pin=None,
                  superseded_assignments=None):
@@ -341,6 +443,7 @@ class DirectorRun:
             for name, row in state['assignments'].items():
                 spec = assignments[name]
                 root = self._area_for_run(state, spec)
+                D.WS.guard_project(root,'Director launch')
                 route = self._executor_plan(state, spec, root)
                 row.update(executor_plan=route, original_revision=D._digest(route), accepted_revision=D._digest(route))
             _event(state, 'run-started', phase=state['phase'])
@@ -1173,6 +1276,7 @@ class DirectorRun:
                    and D.WF.valid_id(child_run_id, 'WR') and D.WF.valid_id(task_id, 'T'),
                    'An exact Director assignment, role, child controller and task are required')
         spec, child, task, launch, launched_base = self._supervised_child(state, name, child_run_id, task_id)
+        D.WS.guard_project(child.root,'Director worker assignment')
         generation = payload['generation']; previous_unit = units.get(unit_id)
         unit = {'assignment_id': name, 'role': role, 'parent_unit_id': parent_id,
                 'child_run_id': child_run_id, 'task_id': task_id}
@@ -1437,6 +1541,8 @@ class DirectorRun:
         D._require(attempt['status'] == expected and not self._supervised_timeout(attempt, policy, now),
                    'Retired or stale supervised attempt; observe timeouts before recovery')
         spec, child, task, launch, _ = self._supervised_child(state, unit['assignment_id'], unit['child_run_id'], unit['task_id'])
+        if action=='pickup':
+            D.WS.guard_project(child.root,'Director worker pickup')
         D._require(launch == attempt['launch_receipt_sha256'] and D.WF.digest(task['body'].encode()) == attempt['task_sha256'],
                    'The exact supervised launch or Ready task definition changed')
         self._supervised_parent(policy['units'], unit['parent_unit_id'], unit['assignment_id'])
@@ -1944,6 +2050,7 @@ class DirectorRun:
             if existing is None:
                 _same_guard(current_sha, payload['expected_run_sha256'])
             if not recovering:
+                D.WS.guard_project(root,'Director dispatch')
                 self._reject_superseded(rel, current, current_sha, effect)
                 if operation == 'start':
                     self._check_resources(spec, child)
@@ -2047,6 +2154,7 @@ class DirectorRun:
                 rel, current, current_sha = self._load(run_id)
                 self._reject_superseded(rel, current, current_sha, effect)
                 D._require(current['phase'] == 'running', 'Paused or cancelled Director run cannot dispatch a new effect')
+                D.WS.guard_project(root,'Director dispatch')
                 pending = current['assignments'][name]['dispatches'][operation]
                 D._require(pending['semantic_sha256'] == directed.semantic_sha256, 'The prepared effect changed')
                 self.current_plan(self._plan_for(current))
