@@ -23,10 +23,10 @@
     "scripts/decision-orchestration.py": "45020e6a3ad25c02195d910872e5bf3c449fec23c2db0032d8305e67f306c219",
     "scripts/inspect-unity-repository.py": "794230aca0f338a9d5a6ce7dd62df2016c9d13fb9622174429f9188225fb78e9",
     "scripts/parallel-preview.py": "669d90a6759092dd5672dfd2554d2ccf5a11ec4de4fc70c034474e5941e286ab",
-    "scripts/run-workspaces.py": "7bff895ce4503610a701f26fc2ba6846af8a698d254af6c15fed7b7dbfb2ded3",
+    "scripts/run-workspaces.py": "2606687dec08f196a5f45a33a84e69a802624a28e86fdf28e481d763e1d72313",
     "scripts/validate-document-rules.py": "a0013d69b2908ffbe7e8187285105fd1ddb2acccb234925edb893e87b1512472",
     "scripts/whats-next.py": "4c13e2dd796ac5682bd42e555d6d2023c658aaa214bd126f36924b13934232df",
-    "scripts/workflow-state.py": "7bcc8e9dd6b959fee613624d0c92e4d2c366eac762545100cc407cd23b4ac106"
+    "scripts/workflow-state.py": "7629ae894b06417eb58384c91e452b30b7e6b6f34d9452487c705095bd8e02a0"
   },
   "schema": 1
 }

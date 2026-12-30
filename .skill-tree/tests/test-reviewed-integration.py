@@ -1,4 +1,7 @@
 """Reconcile a frozen local review with one verified integration."""
+import contextlib
+import io
+from types import SimpleNamespace
 import hashlib
 import json
 from pathlib import Path
@@ -6,7 +9,7 @@ import runpy
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 scripts = Path(__file__).resolve().parents[1] / 'common/scripts'
 pr = runpy.run_path(str(scripts/'pr-review-state.py'))
@@ -29,7 +32,7 @@ class Integration(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name)
+        self.root = Path(temp.name).resolve()
         self.git('init', '-q', '-b', 'develop')
         self.git('config', 'user.name', 'Test')
         self.git('config', 'user.email', 'test@example.invalid')
@@ -108,11 +111,57 @@ class Integration(unittest.TestCase):
         self.assertTrue(hasattr(wf, 'require_reviewed_outcomes'))
         run = dict(id='run', admitted_task_ids=['one'], completed_ids=['one'], completion_refs={'one':'outcome'})
         row = dict(id='outcome', task_id='one', run_id='run', disposition='completed',
-                   task_git_commit={'commit': self.reviewed}, commits=[self.reviewed])
+                   task_git_commit=dict(commit=self.reviewed, parent=self.base, ref='refs/heads/topic',
+                                        checkout='original', tree=self.git('rev-parse', self.reviewed+'^{tree}')), commits=[self.reviewed])
         wf.require_reviewed_outcomes(run, [row])
         for rows in ([], [row, row], [dict(row, id='other')], [dict(row, task_git_commit={})]):
             with self.assertRaises(wf.WorkflowError):
                 wf.require_reviewed_outcomes(run, rows)
+
+        with self.assertRaises(wf.WorkflowError):
+            wf.require_reviewed_outcomes(run, [dict(row, task_git_commit={'commit':self.reviewed})])
+        run.update(admitted_task_ids=['one','two'], completed_ids=['one','two'],
+                   completion_refs={'one':'outcome', 'two':'other'})
+        with self.assertRaises(wf.WorkflowError):
+            wf.require_reviewed_outcomes(run, [row, dict(row, id='other', task_id='two')])
+
+    def test_removal_guard_applies_only_to_cleanup(self):
+        self.assertTrue(hasattr(ws, 'registered_controller_checkout'))
+        with patch.object(ws, 'registered_controller_checkout', return_value=self.root), \
+             contextlib.chdir(self.root):
+            with self.assertRaisesRegex(ws.RunError, 'outside'):
+                ws.cleanup_checkout(self.root, {}, {}, None)
+
+    def test_reconcile_observation_skips_profile_and_removal(self):
+        pid = '3'*32
+        path = self.root/('.skill-tree/history/publications/pub-'+pid+'.json')
+        path.parent.mkdir(parents=True)
+        record = dict(status='merged', identity={'head':self.head}, pr={'number':1}, merge_commit=self.head,
+                      order_completed=True, local_target_sync={'status':'synchronized'}, authorization={})
+        path.write_text(json.dumps(record))
+        request = self.root/'input.json'
+        request.write_text(json.dumps(dict(snapshot=dict(state='MERGED',pr=record['pr'],merge_commit=self.head),
+                                           reconcile_run_id='run')))
+        args = SimpleNamespace(command='observe',input=request,root=self.root,publication_id=pid,compact_receipts=None)
+        run = dict(id='run',delivery=dict(implementation='completed'))
+        store = Mock(base=self.root/'.skill-tree',owned=lambda name:self.root/name)
+        store.load.return_value = {'run_registry':{'runs':{'run':run}}}
+        store.lock.return_value = contextlib.nullcontext()
+        overlay = Mock()
+        dispatch = pr['dispatch']
+        output = io.StringIO()
+        with patch.dict(dispatch.__globals__, owned_module=lambda *a:wf, reconcile=lambda *a:record,
+                        matching_publication_run=lambda *a,**k:None, reviewed_integration_run=lambda *a:run,
+                        review_requirement_plan=lambda *a,**k:None, restore_observed_overlay=overlay), \
+             patch.object(wf,'Store',return_value=store), patch.object(wf,'cleanup_after_merge') as cleanup, \
+             patch.object(ws,'publication_lock',return_value=contextlib.nullcontext()), \
+             contextlib.redirect_stdout(output):
+            result = dispatch(args)
+        self.assertEqual(result, 0, output.getvalue())
+        store.save.assert_called_once()
+        self.assertTrue(run['delivery']['order_completed'])
+        overlay.assert_not_called()
+        cleanup.assert_not_called()
 
     def test_reconcile_one_run_only(self):
         self.assertTrue('reviewed_integration_run' in pr)
@@ -132,7 +181,8 @@ class Integration(unittest.TestCase):
         def select():
             return pr['reviewed_integration_run'](wf, store, registry, self.root, record, 'run')
         store = type('Store', (), dict(root=self.root))()
-        with patch.object(ws, 'cleanup_checkout', return_value=self.root), \
+        with patch.object(ws, 'registered_controller_checkout', return_value=self.root), \
+             patch.object(wf, 'partial_finish_outcomes'), \
              patch.object(wf, 'require_reviewed_receipt', return_value=self.reviewed), \
              patch.dict(pr['reviewed_integration_run'].__globals__, require_task_history=lambda *a: None):
             self.assertIs(select(), run)

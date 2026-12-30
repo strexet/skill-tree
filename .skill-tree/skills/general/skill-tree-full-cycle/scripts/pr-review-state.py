@@ -1542,7 +1542,7 @@ def reviewed_integration_run(wf, store, registry, caller, record, run_id):
             or run['workspace'].get('remote_id') not in (None, identity.get('remote_id'))
             or not ws.retarget_local_ancestor(root, merge, ws.local_git_text(root, 'rev-parse', launch['ref']))):
         raise ReviewError('Require a pending reviewed controller and its integrated original target')
-    checkout = ws.cleanup_checkout(root, registry, run, None)
+    checkout = ws.registered_controller_checkout(root, registry, run)
     if (caller not in (root, checkout) or ws.common_dir(checkout) != ws.common_dir(root)
             or ws.local_git_text(checkout, 'symbolic-ref', 'HEAD') != 'refs/heads/'+identity['source_branch']
             or ws.local_git_text(checkout, 'rev-parse', 'HEAD') != head
@@ -1550,6 +1550,8 @@ def reviewed_integration_run(wf, store, registry, caller, record, run_id):
                 checkout, ws.owned_checkout_profile(root, registry, checkout))):
         raise ReviewError('Verify the exact retained source checkout and its clean integration head')
     reviewed = wf.require_reviewed_receipt(store, run)
+    # Reuse the original event, checkout, ref, parent, tree and unique commit checks.
+    wf.partial_finish_outcomes(store, registry, run, dict(ws.checked_out_branch(checkout), head=reviewed))
     require_task_history(wf, store, run, reviewed)
     if not ws.retarget_local_ancestor(root, launch['head'], base):
         raise ReviewError('The approved target must descend from the original launch')
@@ -5584,7 +5586,7 @@ def dispatch(args):
                                     result['worktree_cleanup'] = wf.cleanup_after_merge(store, state, run)
                             else:
                                 result['worktree_cleanup'] = {'status': 'deferred', 'reason': result['local_target_sync']['reason']}
-                    if observed_integration:
+                    if observed_integration and not reconcile_run:
                         restore_observed_overlay(store,path,result)
             if automatic_profile:
                 try:

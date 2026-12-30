@@ -71,6 +71,10 @@ class DeadlineTests(unittest.TestCase):
         self.assertIsNone(retained(124))
         self.assertEqual(wf.persist_local_check_deadline(s,selection,attempt,123,report),(None,ref))
         self.assertEqual(local.read_bytes(),legacy.read_bytes())
+        legacy.unlink()
+        with self.assertRaisesRegex(wf.WorkflowError,'diagnostic'):
+            retained()
+        legacy.write_bytes(local.read_bytes())
         local.write_bytes(b'wrong')
         with self.assertRaisesRegex(wf.WorkflowError,'diagnostic changed'):
             retained()

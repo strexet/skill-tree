@@ -6906,11 +6906,15 @@ def require_reviewed_outcomes(run, outcomes):
     if (not tasks or tasks != set(run['completed_ids']) or tasks != set(run['completion_refs'])
             or len(rows) != len(tasks) or {row['task_id'] for row in rows} != tasks):
         raise WorkflowError('Require exactly one outcome per reviewed task')
+    commits = set()
     for row in rows:
-        commit = row.get('task_git_commit', {}).get('commit')
+        receipt = row.get('task_git_commit') or {}
+        commit = receipt.get('commit')
         if (row['id'] != run['completion_refs'][row['task_id']] or row['disposition'] != 'completed'
-                or not backlog_commit_id(commit) or row.get('commits') != [commit]):
+                or not backlog_commit_id(commit) or row.get('commits') != [commit] or commit in commits
+                or not all(receipt.get(key) for key in ('checkout', 'ref', 'tree', 'parent'))):
             raise WorkflowError('Verify the completed task and its original scoped commit')
+        commits.add(commit)
 
 
 def require_reviewed_receipt(store, run):
@@ -12534,8 +12538,8 @@ def retained_local_check_deadline(store, origin, binding, attempt):
     # Older attempts have only this receipt. Never substitute different local bytes.
     try:
         raw = read_check_artifact(store.root, path, LOCAL_CHECK_DEADLINE_LIMIT)
-    except (OSError,WorkflowError):
-        return None
+    except (OSError, WorkflowError):
+        raw = None
     if store.source_root != store.root:
         try:
             local = read_check_artifact(store.source_root, path, LOCAL_CHECK_DEADLINE_LIMIT)
@@ -12546,6 +12550,8 @@ def retained_local_check_deadline(store, origin, binding, attempt):
         else:
             if local != raw:
                 raise WorkflowError('The original local check deadline diagnostic changed')
+    if raw is None:
+        return None
     identity=local_check_deadline_identity(origin,binding['process_group'],attempt)
     if parse_local_check_deadline(raw,identity) is not None:
         return {'path':path,'sha256':digest(raw)}
