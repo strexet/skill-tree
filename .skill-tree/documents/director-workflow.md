@@ -2,6 +2,16 @@
 
 Director coordinates related Skill Tree areas from one Codex conversation. The parent workspace owns a project objective, exact cross-area assignments, assignment dependencies and a review record. Narrative owns canon, art owns approved references and models, Unity owns game implementation and tests, and an optional public area owns published material. The source maintenance area owns Skill Tree implementation tasks. Each area retains the applicable Skill Tree queue, authorizations, runtime bindings and acceptance rules.
 
+## Review the executor plan
+
+Use `project-route` for `skill-tree-full-cycle` with a registered `project_id`. Add an `executor_review` object for a read-only comparison. Supply the original fresh request in `executor_review.original_request`, an exact Ready selection via `task_ids`, or the existing `resume_run_id` inside the review for continuation. The comparison returns no launch command.
+
+Start with an empty proposal to inspect the scope digest. For a fresh or Ready route, supply `authority` with the exact `scope_sha256`, original `owner_instruction`, and separate `pr` and `merge` booleans. A direct exception also needs `direct_exception` with the same scope digest and explicit `owner_evidence`. Resume uses the current registered delivery grant. A direct resume requires separate `resume_exception` evidence bound to the current scope digest. Every authorization remains subject to Core admission, original owner intent and current provider gates.
+
+Compare the executor's structured `plan` with `expected`. A changed queue, checkpoint, target, rules digest, project, grant or plugin binding requires a fresh comparison. The expected steps identify the actor, skill and gate. The commit step follows the installed trailer policy. A missing review, removed required trailer or unauthorized merge produces `revise` and ordered corrections. A reporting-only `note` can produce an advisory warning. A warning never waives a blocking difference.
+
+Missing authority returns `owner-required`. An unresolved `interpretation` requires independent plan acceptance over the returned `decision_sha256`. Supply the verified `orchestration_id` from the same project. An approval flag cannot replace the decision receipt. A `go` verdict reports agreement only, without dispatching a task or authorizing publication.
+
 ## Read owner preferences
 
 The owner can place one optional UTF-8 JSON file named `.skill-tree-owner.json` in the shared folder containing `.skill-tree/.director`, or in the registered standalone Director root. A linked checkout uses the verified canonical workspace. Director never creates, rewrites or executes the file. The file must be regular, at most 32 KiB and free of links and duplicate keys.

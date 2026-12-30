@@ -444,6 +444,126 @@ def intake_guidance():
 
 
 def preview(D, root, workspace, settings, profile, products, request):
+    if not isinstance(request, dict) or 'executor_review' not in request:
+        return _owner_preview(D, root, workspace, settings, profile, products, request)
+    route = dict(request)
+    review = route.pop('executor_review')
+    D._require(isinstance(review, dict) and route.get('operation') == 'skill-tree-full-cycle'
+               and D._token(route.get('project_id')), 'Select a registered Full Cycle route')
+    result = _preview(D, root, workspace, settings, profile, products, route)
+    if result['status'] != 'preview':
+        return result
+    project = result['project']
+    D._require('preview' in project['allowed_effects'] and 'launch' in project['allowed_effects'],
+               'Current project preview and launch eligibility required')
+    store = D.WF.Store(Path(project['checkout']), route_queue=False, neutral=True)
+    text = store.text()
+    state = store.load(text)
+    queue = state['run_registry']
+    queue_sha = D.WF.digest(text.encode())
+    D._require(queue['queue_id'] == project['queue_id'] and result.get('queue_sha256', queue_sha) == queue_sha,
+               'Refresh project and queue evidence')
+    selected = [project['id']] if 'status' in project['allowed_effects'] else []
+    rules = D.owner_rules(root, selected)
+    hold = rules['status'] not in ('absent', 'current')
+    ids = result.get('task_ids', [])
+    target = result.get('target_branch')
+    grant = checkpoint = None
+    mode = 'ready' if ids else 'fresh'
+    ready_scope = (result.get('full_cycle') or {}).get('start', {}).get('ready_scope')
+    source = review.get('original_request')
+    remaining = list(ids)
+    if mode == 'ready':
+        D._require(D._sha(ready_scope), 'Refresh the exact Ready selection')
+    if 'resume_run_id' in review:
+        run_id = review['resume_run_id']
+        D._require(D.WF.valid_id(run_id, 'WR') and run_id in queue['runs'] and not ids and 'full_cycle' not in route,
+                   'Select one exact live checkpoint without a new scope')
+        run = queue['runs'][run_id]
+        target = D.WS.effective_delivery_target(run, store.root, observe=store.owned)
+        grant = D.WS.effective_delivery_authorization(run, store.root, observe=store.owned)
+        D._require(run['phase'] not in {'cancelled', 'completed'} and route.get('target_branch', target) == target,
+                   'Resume requires the original active target')
+        checkpoint = D._digest([run, {k: v for k, v in state['task_progress'].items() if v.get('run_id') == run_id}])
+        ids, mode = run['snapshot'], 'resume'
+        remaining = [tid for tid in ids if tid not in run['completed_ids']]
+        hold = (hold or not run.get('delivery', {}).get('final_qualification')
+                or run.get('workspace_state') != 'ready' or run.get('stop_reason') or run.get('director_question_hold')
+                or run['phase'] in ('blocked', 'stopped', 'paused') or not remaining
+                or (D.WS.director_dispatched(run) and result['route'] != 'director')
+                or any(queue['claims'].get(tid) != run_id for tid in remaining))
+    if mode == 'fresh':
+        hold = hold or not set(REQUEST_ROUTES['fresh-implementation'][1]) <= set(project['allowed_effects'])
+        D._require(('full_cycle' in route or isinstance(source, str) and source.strip()),
+                   'Bind the original request or exact intake batch')
+    else:
+        D._require(source is None, 'Use the existing Ready selection or run')
+    D._require(target, 'Select an exact current target')
+    installation, profile_sha = D._read(store.root, '.skill-tree/installation/profile.json')
+    D._require(isinstance(installation, dict), 'Restore the registered project profile')
+    bindings = installation.get('plugins') or {}
+    D._require(not bindings.get('unresolved'), 'Resolve required plugin bindings before route review')
+    operations = {'skill-tree-full-cycle', 'skill-tree-pr-review-cycle', 'skill-tree-implement-next-future-task',
+                  'skill-tree-implement-all', 'skill-tree-work-through-next'}
+    if mode == 'fresh':
+        operations.update(('skill-tree-add-pending-task', 'skill-tree-process-future-pending'))
+    plugins = sorted({entry['plugin_id'] for entry in bindings.get('definitions', [])
+                      if entry['operation'] in operations})
+    scope = dict(project_id=project['id'], queue_id=queue['queue_id'], queue_sha256=queue_sha,
+                 request_sha256=D._digest([route, source]), profile_sha256=profile_sha, plugins=plugins, task_ids=ids,
+                 ready_scope=ready_scope, remaining=remaining,
+                 dependencies=result.get('required_dependency_ids', []), target=target, mode=mode,
+                 checkpoint=checkpoint, trailer=D.WS.hidden_install(store.root) is None,
+                 effects=sorted(project['allowed_effects']), rules_sha256=D._digest(rules), route=result['route'])
+    compiler = D.WF.owned_module('director_executor_plan', Path(__file__).with_name('director-plans.py'))
+    authority = grant if grant is not None else review.get('authority', {})
+    D._require(isinstance(authority, dict), 'Use exact owner evidence')
+    if rules['status'] == 'current':
+        if result['route'] == 'direct' and not D.restrict_actors(rules, project['id'], target, 'direct', ['coordinator']):
+            hold = True
+        for step in compiler.executor_steps(scope, authority):
+            effect = {'implement': 'launch', 'reconcile': 'resume', 'validate': 'launch', 'review': 'launch',
+                      'pr-review': 'pr'}.get(step['action'], step['action'])
+            if not D.restrict_actors(rules, project['id'], target, effect, [step['actor']]):
+                hold = True
+    scope['owner_hold'] = bool(hold)
+    def independent(identity, key):
+        if not D.WF.valid_id(identity, 'DO'):
+            return False
+        try:
+            helper = D.WF.owned_module('route_decision', Path(__file__).with_name('decision-orchestration.py'))
+            frame = helper.read(store, identity)
+            helper.fresh_plan(store, frame)
+            helper.clear_decision(store, frame)
+            receipt = frame['plan_acceptance']
+            context = frame['context']
+            if mode == 'fresh':
+                if context['kind'] != 'request' or context['id'] != scope['request_sha256']:
+                    return False
+            elif (context.get('task_ids') != ids or context.get('run_id') != review.get('resume_run_id')
+                  or context['kind'] not in (('controller',) if mode == 'resume' else ('task', 'task-group'))):
+                return False
+            D.WF.orchestration_plan_file(store, context, frame['plan'])
+            if (D.WF.actual_hook_context(store, context) != context
+                    or D.WF.orchestration_execution_snapshot(store, context) != frame['execution_snapshot']):
+                return False
+            if (frame['plan']['digest'] == key and receipt['context_identity']['plan_digest'] == key
+                    and receipt['answer'] == 'accept' and receipt['origin']['kind'] == 'delegated-agent'
+                    and receipt['actor']['context_id'] != frame['executor']['context_id']
+                    and not frame.get('owner_question') and 'resolver' in receipt['role_receipts']):
+                return {'orchestration_id': identity, 'decision_id': receipt['decision_id'], 'digest': receipt['digest']}
+            return False
+        except (ValueError, KeyError, TypeError, OSError):
+            return False
+    decision = compiler.review_executor(scope, review, frozen_grant=grant, semantic_check=independent)
+    D._require(store.text() == text and store.load(text) == state and D._read(store.root, '.skill-tree/installation/profile.json')[1] == profile_sha
+               and D.owner_rules(root, rules.get('selected', [])) == rules, 'Refresh changed route inputs')
+    return {'status': 'prerequisite' if decision['severity'] == 'blocking' else 'reviewed',
+            'execution': 'review-only', 'executor_review': decision, 'route': scope['route'],
+            'project_id': project['id'], 'target_branch': target, 'request_sha256': scope['request_sha256']}
+
+
+def _owner_preview(D, root, workspace, settings, profile, products, request):
     result = _preview(D, root, workspace, settings, profile, products, request)
     selected = result['project']['id'] if 'project' in result else request.get('project_id')
     scope = [item['id'] for item in products if 'status' in item['allowed_effects']

@@ -24,6 +24,58 @@ D = load('director_state_plan_test', CORE / 'common/scripts/director-state.py')
 F = load('director_fixture_plan_test', CORE / 'tests/test-director-fixture.py')
 
 
+class ExecutorReviewTests(unittest.TestCase):
+    def test_steps_bind_authority_trailers_and_review(self):
+        compiler = load('executor_route_plan', CORE/'common/scripts/director-plans.py')
+        scope = dict(project_id='game', queue_id='queue', task_ids=['task'], target='develop', mode='ready',
+                     trailer=True, plugins=['policy'], checkpoint=None, route='director', rules_sha256=None)
+        empty = compiler.review_executor(scope, {})
+        self.assertEqual(empty['verdict'], 'owner-required')
+        owner = dict(scope_sha256=empty['scope_sha256'], owner_instruction='Open a reviewed PR', pr=True, merge=False)
+        request = dict(authority=owner)
+        plan = compiler.review_executor(scope, request)['expected']
+        request['plan'] = plan
+        good = compiler.review_executor(scope, request)
+        self.assertEqual(good['verdict'], 'go')
+        self.assertEqual(compiler.review_executor(scope, request), good)
+        for action in ['remove-trailer', 'skip-review', 'manual-merge', 'remove-plugin']:
+            changed = deepcopy(request)
+            steps = changed['plan']['steps']
+            if action == 'remove-trailer':
+                next(row for row in steps if row['action'] == 'commit')['trailer'] = 'remove'
+            if action == 'skip-review':
+                steps[:] = [row for row in steps if row['action'] != 'review']
+            if action == 'manual-merge':
+                steps.append(dict(action='manual-merge', actor='executor'))
+            if action == 'remove-plugin':
+                changed['plan']['plugins'] = []
+            result = compiler.review_executor(scope, changed)
+            self.assertEqual(result['verdict'], 'revise')
+            self.assertTrue(result['differences'][0]['correction'])
+        direct = dict(scope, route='direct')
+        key = compiler.digest(direct)
+        exception = dict(owner, scope_sha256=key, direct_exception=dict(scope_sha256=key, owner_evidence='Direct'))
+        proposal = compiler.review_executor(direct, dict(authority=exception))['expected']
+        self.assertEqual(compiler.review_executor(direct, dict(authority=exception, plan=proposal))['verdict'], 'go')
+        exception['direct_exception']['scope_sha256'] = 'f' * 64
+        self.assertEqual(compiler.review_executor(direct, dict(authority=exception, plan=proposal))['verdict'], 'owner-required')
+        resumed = dict(scope, mode='resume', checkpoint='a'*64)
+        resume_plan = compiler.review_executor(resumed, {}, frozen_grant=owner)['expected']
+        direct_resume = dict(resumed, route='direct')
+        extra = {'resume_exception': dict(scope_sha256=compiler.digest(direct_resume), owner_evidence='Resume directly')}
+        extra['plan'] = compiler.review_executor(direct_resume, extra, frozen_grant=owner)['expected']
+        self.assertEqual(compiler.review_executor(direct_resume, extra, frozen_grant=owner)['verdict'], 'go')
+        self.assertEqual(compiler.review_executor(direct_resume, dict(extra, authority=owner), frozen_grant=owner)['verdict'],
+                         'owner-required')
+        updated = compiler.review_executor(dict(resumed, checkpoint='b'*64), {'plan': resume_plan}, frozen_grant=owner)
+        self.assertEqual(updated['verdict'], 'revise')
+        invalid = dict(request, interpretation='Check exception', orchestration_id='stale')
+        self.assertEqual(compiler.review_executor(scope, invalid, semantic_check=lambda *_: False)['verdict'],
+                         'independent-required')
+        fresh = compiler.review_executor(dict(scope, mode='fresh'), {})
+        self.assertEqual([s['action'] for s in fresh['expected']['steps']][:2], ['intake', 'process'])
+
+
 class DirectorPlansTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
