@@ -132,3 +132,13 @@ For retained outdoor controls use the shared objects `replay` step and one expli
 folder. Pin source scenes, assets and samples, native Editor logs and XML, then the prior
 measurements and Player series. Check all groups before reading the reports. Recompute the
 measurements against the verified relative paths. Keep original results immutable.
+
+### Interrupted Play Mode capture
+
+Use a fresh numbered take directory for each isolated launch. Save the command, source
+digest, UTC start, elapsed time, exit code, output directory and Editor log. Set a bounded
+wait before launching. On timeout collect available diagnostics once and preserve the
+failed take. Leave the live Editor, caches and game project untouched. Repeated missing
+ILPPTrigger socket messages without current XML indicate a startup interruption.
+Record the cause as unconfirmed. A process sample only describes the sampled instant.
+A current failing test has a separate verdict. Preserve recovered warnings on a passing run.

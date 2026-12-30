@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "fe5adbb55e480ab51b46e6b67a0ab675d046ef87cc2d5b653b841b563ab2f8ab",
+  "identity": "84f2b6127e979095eeb0ebe57d0b4dbb026f428e1807bcaf7229bd630c73e52c",
   "operation": "skill-tree-3d-motion",
   "operations": {
     "skill-tree-2d": {
@@ -3842,8 +3842,8 @@
     "SKILL.md": "78ade1fedc04097efb6695fd23acb9bb5ac9dad3b838090e005280c4350c9b32",
     "agents/openai.yaml": "1f56e9f00b5abe053e3ac645207b6549f1a9ffbf92fc20682a67d54633a31ea7",
     "references/3d-authoring-roles.md": "dc8236b81ae000fdf96db5c52349384ae1a792950cbadb6c450a91e909fb423d",
-    "references/3d-stages.md": "5fa29aedd9a9ed84b2ac24dc6c18d49383fc3d7cbcf34d7974110cd8ef2ad0ae",
-    "references/3d-unity-roles.md": "fbd2aea660d4a5fb3e5685d6b7e243c49eb688c47cbc14f3fa0cffaae8b08606",
+    "references/3d-stages.md": "75fec77d695df11d2cad1b58b5a7c4de2329c81f39c0989d9b760b170f8b74dd",
+    "references/3d-unity-roles.md": "decfe7da372dc1b8b07fbe03a4b79154fc8e049eb331341d8bb22eb57e2ab761",
     "references/3d-workflow.md": "42e89965a2a25af3c778e5cc2bd52445d6fb58822d963162b779c680be8bcb6f",
     "references/3d-workshop-roles.md": "02d002ea8a645904faebad2a4d2cd0cb6c2df5a33389fa4d59c27682f1227a1d",
     "references/decision-governance.md": "c6017e08eea80d63fd7a416887fe01638f9b3a4fca546d1d1f2fffecc183ea13",

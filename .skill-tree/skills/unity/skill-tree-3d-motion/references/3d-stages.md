@@ -339,3 +339,9 @@ The stage snapshot records the applicable evaluation branches, reachable local h
 In every live Unity motion trace include `pose-clock` with the bound clip length in `seconds` and ordered `samples` at each quarter-frame tick through the endpoint. Use `SkillTreeProjection.PoseTime` with the actual clip. Record unwrapped relative normalized `time`, hold the pose until the next engine frame and record `refreshed`. Use `RefreshedFrame` to check the clock and record the increasing `engine` frame number. Capture all cameras before advancing the pose.
 
 Each sample supplies `tick` and `views` keyed by planned camera role. Record the registered `shot`, evaluated `projected` marker and independently observed `visible` marker from the decoded slow frame in top-left pixel coordinates. Choose a visible surface feature for the whole interval per camera. Missing coverage requires recapture. A mismatch above two pixels or an adjacent pose closer by more than half a pixel invalidates the sample. Equal adjacent poses are valid during a hold.
+
+Before reviewing movement, bind the isolated launch, Editor log, exact Play Mode case,
+XML times, output hashes and capture times to the same attempt. Keep original timestamps
+when relocating evidence. Evaluate a retry independently in a fresh directory.
+Missing results with repeated ILPPTrigger socket errors block capture at startup.
+A passing test still requires camera alignment and motion review.

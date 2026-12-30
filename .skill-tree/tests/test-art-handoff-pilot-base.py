@@ -13,6 +13,26 @@ bake = runpy.run_path(str(here.with_name("test-art-handoff-bake.py")))
 stages = bake["stages"]
 
 
+class Startup(unittest.TestCase):
+    def test_isolated_launches(self):
+        classify = runpy.run_path(str(recipe/"verify.py")).get("classify_launch")
+        self.assertTrue(callable(classify))
+        launch = dict(attempt=2, started=100, elapsed=4, exit_code=0)
+        warning = "ILPPTrigger: Can't find file /tmp/ilpp.sock-test"
+        xml = ('<test-run result="Passed" total="1"><test-case fullname="R017Walk.Capture" '
+               'result="Passed" start-time="1970-01-01T00:01:41Z" end-time="1970-01-01T00:01:42Z"/>'
+               '</test-run>')
+        self.assertEqual(classify(launch, warning+" Retrying."+warning, None), "startup-interrupted")
+        self.assertEqual(classify(launch, warning, None), "missing-result")
+        self.assertEqual(classify(launch, warning, xml), "passed-with-warning")
+        self.assertEqual(classify(launch, "", xml), "passed")
+        self.assertEqual(classify(launch, "", xml.replace("Passed", "Failed")), "test-failed")
+        with self.assertRaisesRegex(ValueError, "Stale"):
+            classify(dict(launch, started=110), "", xml)
+        with self.assertRaisesRegex(ValueError, "Stale"):
+            classify(launch, "", xml, [99])
+
+
 class PoseClock(unittest.TestCase):
     def test_comparison(self):
         check = getattr(stages.stage_checks, "pose_clock_failure", None)
