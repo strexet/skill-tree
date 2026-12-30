@@ -3,6 +3,7 @@
 // Disposable projects exercise the public installer and the actual T131 manager.
 const assert = require('node:assert/strict');
 const {spawnSync} = require('node:child_process');
+const {installationTimeouts} = require('./fixture-process.js');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -67,7 +68,7 @@ function setup(t) {
   return {base, root, sources, marker, guard};
 }
 
-function run(f, flags = [], {only = ['codex'], guard = f.guard, file = installer, timeout = 30000} = {}) {
+function run(f, flags = [], {only = ['codex'], guard = f.guard, file = installer, timeout = file === installer ? installationTimeouts.cli : 30000} = {}) {
   const args = file === installer ?
     ['--target', f.root, '--flavor', 'general', ...only.flatMap(id => ['--only', id]), ...flags] : flags;
   const started = process.hrtime.bigint();
@@ -510,7 +511,7 @@ function interactive(f, flags, answers, {only = ['codex'], scopeChange, allowUnu
     '  fs.writeFileSync(' + JSON.stringify(transcript) + ', JSON.stringify({events, unused: answers}));',
     '});',
   ].join('\n'));
-  const result = run(f, [], {file: fixture});
+  const result = run(f, [], {file: fixture, timeout: installationTimeouts.cli});
   const captured = JSON.parse(fs.readFileSync(transcript, 'utf8'));
   if (!allowUnused) assert.deepEqual(captured.unused, [], result.stderr + result.stdout);
   assert.equal(captured.events.filter(event => event.action === 'open').length, 1);
