@@ -580,6 +580,11 @@ def review_validation(view, state, run, task, outcome):
             raise ValueError('The recipe or environment cannot verify the accepted check: ' + cid)
         recipe = current['recipe']
         workflow.verify_current_local_check_receipt(view, recipe, result)
+        if 'runner_launch_sha256' in result:
+            inputs.add(result['runner_result']['path'])
+            executable = Path(workflow.local_check_executable_inputs(view, recipe['argv'])['argv'][0])
+            if executable.is_relative_to(view.source_root):
+                inputs.add(executable.relative_to(view.source_root).as_posix())
         workflow.verify_current_build_receipt(view, recipe, result)
         if recipe.get('argv'):
             inputs.add(workflow.CHECK_SELECTION_POLICY)

@@ -369,6 +369,42 @@ class ParallelReadyPreviewTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'prerequisite fingerprints'):
             preview.review_prerequisites(self.store, {}, completed, [second])
 
+    def test_stale_review_protects_local_executable_and_runner_result(self):
+        recipe = {'lane': 'static', 'argv': ['./tools/check'], 'input_paths': []}
+        self.write_json('.skill-tree/config/repository.json', {'schema': 1, 'role': 'source',
+                                                               'recipes': {'local': recipe}})
+        tid = self.task('Check local source', 1, ['output'], reads=['source.py'], recipe='local')
+        task, = workflow.parse(self.store.text())
+        source = self.root / 'source.py'
+        source.write_text('before')
+        executable = self.root / 'tools/check'
+        executable.parent.mkdir()
+        executable.write_text('#!/bin/sh\nexit 0\n')
+        executable.chmod(0o755)
+        check, = workflow.check_specs(task)
+        state = {'task_progress': {}}
+        snapshot = workflow.check_snapshot(self.store, task, check, state)
+        attempt = workflow.identity('C')
+        launch = workflow.local_check_receipt_observation(
+            self.root, workflow.local_check_executable_inputs(self.store, recipe['argv']))
+        relative = '.skill-tree/history/check-runner-results/' + attempt.lower() + '.json'
+        receipt = self.write_json(relative, {'schema': 1, 'kind': 'local-check-runner-result',
+                                             'receipt_launch': launch})
+        self.write_json('evidence.json', {})
+        result = {**snapshot, 'result': 'pass', 'attempt_id': attempt,
+                  'evidence': [workflow.evidence_pointer(self.store, 'evidence.json', required=True)],
+                  'runner_result': {'path': relative, 'sha256': workflow.file_hash(receipt)},
+                  'runner_launch_sha256': workflow.local_check_receipt_stamp(launch)}
+        outcome = {'task_id': tid, 'validation_plan': [check], 'source_fingerprints': snapshot['sources'],
+                   'check_results': [{'check': check, 'result': result}]}
+        source.write_text('after')
+        proof = preview.review_validation(self.store, state, {}, task, outcome)
+        self.assertTrue(proof['stale'])
+        self.assertTrue({'tools/check', relative} <= proof['inputs'])
+        executable.write_text('#!/bin/sh\nexit 1\n')
+        with self.assertRaises(workflow.LocalCheckRunnerDrift):
+            preview.review_validation(self.store, state, {}, task, outcome)
+
     def test_empty_revalidation_cannot_fall_back_to_completion(self):
         tid = workflow.identity('T')
         outcome = {'check_results': [{'check': {'id': 'test'}}], 'validation_plan': [{'id': 'test'}]}
