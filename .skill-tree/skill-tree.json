@@ -9455,7 +9455,7 @@
     ".skill-tree/scripts/run-tests.py": "ac5c17b548d5a51fb55a168d3861745d0dab42dc77c25e807af8762fe19a6462",
     ".skill-tree/scripts/sync-skill-references.py": "eafdc147fd80e69bbf7dfa3ecb3cb0004890dc02ebd5af07286228017298a9f4",
     ".skill-tree/scripts/test-feedback.py": "144b34e3af5dd1cab8dbedf6df1b1aaed73bbd0024291a82fe316c8b71f4fe52",
-    ".skill-tree/scripts/validate-skill-repository.py": "c6949f835ec3d5c6f1d8ec8343680fd6957702092965836dc4d778acba2a114a",
+    ".skill-tree/scripts/validate-skill-repository.py": "7dd79a0ee34bd1bd03eaef81370f21f6e7dca2e1bcb36af847864fa420528542",
     ".skill-tree/scripts/verify-queue-consolidation.py": "9e8daf0f21f097152ab748fceac011b1448024d9e578215364007e0318bc1fa2",
     ".skill-tree/src/claude/agents.py": "230560893d490991b3cd6ca0b493526d184236598e21bfda0c973013f3300ae2",
     ".skill-tree/src/claude/guide.md": "922fb00dddf2eea85f4f60ee0ac6516d7bfa9d206cbe9ba7d51355bbb7b3416c",

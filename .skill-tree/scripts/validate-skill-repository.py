@@ -70,12 +70,17 @@ def release_route_errors(changelog, migrations, version, floor=MIGRATION_FLOOR):
 
 
 def art_report_errors(core, script=None):
+    reports = sorted((core/'history/validation').glob('[23]d-*/report.json'))
+    if not reports:
+        return []
     script = script or core/'common/scripts/3d-workshop.py'
+    if not script.is_file():
+        return ['Art reports require common/scripts/3d-workshop.py']
     spec = importlib.util.spec_from_file_location('art_workshop', script)
     workshop = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(workshop)
     errors = []
-    for path in sorted((core/'history/validation').glob('[23]d-*/report.json')):
+    for path in reports:
         try:
             _, issues = workshop.portable_report(workshop.read_art_report(path))
         except (ValueError, OSError, RecursionError) as error:

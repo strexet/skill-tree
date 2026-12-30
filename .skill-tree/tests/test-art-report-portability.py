@@ -12,6 +12,16 @@ SCRIPT = CORE/'common/scripts/3d-workshop.py'
 
 
 class Portable(unittest.TestCase):
+    def test_minimal_source(self):
+        verify = runpy.run_path(str(CORE/'scripts/validate-skill-repository.py'))['art_report_errors']
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.assertEqual(verify(root), [])
+            report = root/'history/validation/2d-trial/report.json'
+            report.parent.mkdir(parents=True)
+            report.write_text('{}')
+            self.assertEqual(verify(root), ['Art reports require common/scripts/3d-workshop.py'])
+
     def test_records(self):
         verify = runpy.run_path(str(CORE/'scripts/validate-skill-repository.py')).get('art_report_errors')
         self.assertTrue(callable(verify))
