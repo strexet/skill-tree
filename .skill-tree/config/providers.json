@@ -27,6 +27,7 @@
   "providers": [
     {
       "id": "claude-code",
+      "compactContext": "local-default",
       "label": "Claude Code",
       "tier": 1,
       "skillsProfile": "claude-code",
@@ -42,6 +43,7 @@
     },
     {
       "id": "codex",
+      "compactContext": "explicit-0.136.0-manual-trust",
       "label": "OpenAI Codex",
       "tier": 1,
       "skillsProfile": "codex",
@@ -71,6 +73,7 @@
     },
     {
       "id": "gemini-cli",
+      "compactContext": "unsupported-precompress",
       "label": "Gemini CLI",
       "tier": 1,
       "skillsProfile": "gemini-cli",

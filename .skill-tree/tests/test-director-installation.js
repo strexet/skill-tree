@@ -622,3 +622,73 @@ test('the claude-code core bridge names role agents and refreshes an older owned
   assert.equal(read(project, 'CLAUDE.md').toString('utf8'), current);
   pass(install('--verify'));
 });
+
+test('owned compact events use only installed readers and leave unrelated sessions silent', t => {
+  const {directory,project,unrelated}=fixture(t);
+  const env = {...process.env,HOME:unrelated};
+  const local='.claude/settings.local.json';
+  const install=(...args)=>spawn(process.execPath,[CLI,'--target',project,'--non-interactive','--only','claude-code',...args],{env});
+  const group=()=>json(project,local).hooks.SessionStart[0];
+  const event=(source='compact',hook_event_name='SessionStart',extra={})=>{
+    const input=JSON.stringify({source,hook_event_name,cwd:project,transcript_path:'/unused/private',...extra});
+    return pass(spawn('/bin/sh',['-c',group().hooks[0].command],{cwd:project,input,env,timeout:6000}));
+  };
+  const direct=['--project','--flavor','general','--skills','skill-tree-whats-next'];
+  git(project,'init','-b','develop');
+  git(project,'-c','user.name=Fixture','-c','user.email=test@example.invalid','commit','--allow-empty','-m','Initial');
+  const copy=path.join(directory,'copy');
+  for(const name of ['common','config','lib','bin','templates','domains','src','tests/fixtures/director']){
+    fs.cpSync(path.join(SOURCE,name),path.join(copy,name),{recursive:true});
+  }
+  pass(spawn(process.execPath,[path.join(copy,'bin/install.js'),'--target',project,'--non-interactive','--only','claude-code',...direct],{env}));
+  fs.rmSync(copy,{recursive:true});
+  write(project,QUEUE,'# Future\n\n## Pending Task Format\n\nFixed fields.\n\n## Pending Queue\n\n## Prioritized Next Changes\n\n## Backlog\n');
+  const runtime=path.join(project,'.skill-tree/installation/source/common/scripts');
+  pass(spawn(PYTHON,['-B',path.join(runtime,'workflow-state.py'),'workspace-setup',project],{cwd:project,env}));
+  assert.match(event(),/Core/);
+  const pause='.skill-tree/artifacts/project-pauses/000000000001.json';
+  write(project,pause,JSON.stringify({schema:1,generation:1,phase:'held',request_sha256:'a'.repeat(64),reason:'private'}));
+  assert.match(event(),/^PAUSED/);
+  assert.doesNotMatch(event(),/private/);
+  for(const source of ['startup','resume','clear','fork'])assert.equal(event(source),'');
+  assert.equal(event('compact','PreCompress'),'');
+  assert.equal(event('compact','SessionStart',{transcript_path:'x'.repeat(65537)}),'');
+  const slow=write(unrelated,'git','#!/bin/sh\nsleep 8\n');
+  fs.chmodSync(slow,0o700);
+  env.PATH=unrelated+':'+process.env.PATH;
+  assert.match(event(),/HOLD.*timeout/);
+  env.PATH=process.env.PATH;
+  const helper=path.join(runtime,'whats-next.py');
+  const original=fs.readFileSync(helper);
+  fs.appendFileSync(helper,'\nprint("do not run")\n');
+  assert.match(event(),/^HOLD/);
+  fs.writeFileSync(helper,original);
+  pass(install(...direct,'--uninstall'));
+  assert.ok(!fs.existsSync(path.join(project,local)));
+  // A dedicated workspace owns settings at the outer launcher.
+  pass(install('--flavor','director'));
+  pass(install('--flavor','director','--verify'));
+  assert.match(event(),/^PAUSED.*Director menu/s);
+  const workspace=require('../lib/director-workspace.js');
+  const provider=require('../config/providers.json').providers.find(item=>item.id==='claude-code');
+  for(const name of ['common','config','lib','bin','templates','domains','src','tests/fixtures/director']){
+    fs.cpSync(path.join(SOURCE,name),path.join(copy,name),{recursive:true});
+  }
+  fs.appendFileSync(path.join(copy,'common/scripts/whats-next.py'),'\n# reviewed reader update\n');
+  const descriptor='.skill-tree/.director/workspace.json';
+  const edits=workspace.workspaceFiles(project,copy,{}).filter(row=>row.before!==row.after);
+  assert.deepEqual(edits.map(row=>row.path).sort(),[local,descriptor]);
+  const updated=edits.find(row=>row.path===local);
+  assert.ok(updated.remove.length<=128 && updated.insert.length<=128);
+  const originalUnlink=fs.unlinkSync;
+  const fail=t.mock.method(fs,'unlinkSync',file=>{
+    if(file===path.join(project,local))throw Error('interrupted hook removal');
+    return originalUnlink(file);
+  });
+  assert.throws(()=>workspace.removeDirector(project,SOURCE,[provider]),/interrupted hook removal/);
+  fail.mock.restore();
+  assert.ok(json(project,descriptor).providers.includes('claude-code'));
+  assert.ok(group());
+  pass(install('--flavor','director','--uninstall'));
+  assert.ok(!fs.existsSync(path.join(project,local)));
+});

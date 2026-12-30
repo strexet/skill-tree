@@ -271,6 +271,17 @@ function workspaceFiles(workspace, source, overlays) {
     throw Error("Resolve the Director setup or migration before updating the workspace");
   }
   const changes = new Map(routes.map(item => [item.file, item]));
+  if (previous.context_transition) throw Error("Complete the retained Director settings change first");
+  if (previous.context_hooks) {
+    const hooks = workspaceContext(canonical, home, previous, previous, [], undefined, source);
+    for (const change of hooks.changes) {
+      if (!change.before || !change.content || changes.has(change.file)) throw Error("Unexpected hook ownership change");
+      changes.set(change.file,change);
+    }
+    const descriptor = path.join(home,"workspace.json");
+    const content = Buffer.from(JSON.stringify(hooks.final,null,2)+"\n");
+    changes.set(descriptor,{before:fs.readFileSync(descriptor),content});
+  }
   for (const {file, content} of entries) {
     changes.set(file, {before:fs.readFileSync(file), content:Buffer.from(content)});
   }
@@ -290,10 +301,64 @@ function workspaceFiles(workspace, source, overlays) {
   });
 }
 
-function installDirector(workspace, source, providers, {dryRun = false, verify = false, verifyLegacy, approvedProfile} = {}) {
+function workspaceContext(canonical, home, previous, descriptor, requested, choice, source, verify=false) {
+  const prior = {...previous?.context_hooks};
+  const digest = bytes => bytes===null ? null : composer.hash(bytes);
+  // A killed writer can leave either image. Accept only the exact old or new
+  // image of each setting and derive ownership before computing the next edit.
+  for (const [id, intent] of Object.entries(previous?.context_transition||{})) {
+    if (!Object.hasOwn(routing.hookFiles,id) || verify) throw Error("Reconcile interrupted Director hook installation");
+    const file = composer.safe(canonical,routing.hookFiles[id]);
+    const current = fs.existsSync(file)?digest(fs.readFileSync(file)):null;
+    if (current===intent.after) prior[id]=intent.record;
+    else if (current!==intent.before) throw Error("Director hook settings changed during recovery");
+  }
+  const digests = verify || !source ? manager.receipt(home,true).bundle_digests :
+    Object.fromEntries(Object.entries(composer.sourceInputs(source)).map(([key,value])=>[".skill-tree/installation/source/"+key,value]));
+  const plan = routing.contextPlan(canonical,prior,descriptor.providers,requested.map(item=>item.id),
+    choice,digests,{dedicated:true,verify});
+  const base = {...(previous||descriptor)};
+  delete base.context_transition;
+  if (Object.keys(prior).length) base.context_hooks=prior;
+  else delete base.context_hooks;
+  const final = {...descriptor};
+  delete final.context_transition;
+  if (Object.keys(plan.records).length) final.context_hooks=plan.records;
+  else delete final.context_hooks;
+  const summary = plan.preview.length ? "\nContext hooks "+JSON.stringify(plan.preview) : "";
+  function commit() {
+    if (!plan.changes.length) {
+      writeDescriptor(home,final);
+      return;
+    }
+    const transition = {};
+    for (const {relative,before,content} of plan.changes) {
+      const id = Object.keys(routing.hookFiles).find(key=>routing.hookFiles[key]===relative);
+      transition[id]={before:digest(before),after:digest(content),record:plan.records[id]};
+    }
+    writeDescriptor(home,{...base,context_transition:transition});
+    const undo=[];
+    try {
+      for (const item of plan.changes) {
+        if (composer.safe(canonical,item.relative)!==item.file) throw Error("Unsafe hook destination");
+        routing.apply([item]);
+        undo.unshift({...item,before:item.content,content:item.before});
+      }
+      writeDescriptor(home,final);
+    } catch (error) {
+      routing.apply(undo);
+      writeDescriptor(home,base);
+      throw error;
+    }
+  }
+  return {summary,commit,changes:plan.changes,final};
+}
+
+function installDirector(workspace, source, providers, {dryRun = false, verify = false, verifyLegacy, approvedProfile, contextHooks} = {}) {
   const {canonical, home, current, previous, moving, selected, previousHosts, selections, setup, descriptor, entries} =
     layoutPlan(workspace, source, providers, {verify});
-  const message = `Director ${dryRun ? "preview" : "ready"} at ${home}\nOpen ${canonical} in ${selected.map(item => item.label).join(", ")} and invoke skill-tree-director.\nConnect an existing project, create a new project, or continue later.`;
+  const hooks = workspaceContext(canonical, home, previous, descriptor, verify?[]:providers, contextHooks, source, verify);
+  const message = `Director ${dryRun ? "preview" : "ready"} at ${home}\nOpen ${canonical} in ${selected.map(item => item.label).join(", ")} and invoke skill-tree-director.\nConnect an existing project, create a new project, or continue later.` + hooks.summary;
   function storage(mode) {
     const result = spawnSync(process.env.PYTHON || "python3",
       ["-B", path.join(__dirname, "../common/scripts/director-state.py"), mode, canonical],
@@ -319,7 +384,7 @@ function installDirector(workspace, source, providers, {dryRun = false, verify =
       throw Error("An installed Director launcher is missing or needs a workspace update");
     }
     storage("project-storage-verify");
-    return "Director verified at " + home;
+    return "Director verified at " + home + hooks.summary;
   }
   if (dryRun) {
     if (moving) {
@@ -344,7 +409,7 @@ function installDirector(workspace, source, providers, {dryRun = false, verify =
     if (!previous) writeDescriptor(home, descriptor);
     manager.install(home, source, "director", selections);
     manager.verify(home, source);
-    if (previous) writeDescriptor(home, descriptor);
+
     const init = spawnSync(process.env.PYTHON || "python3", ["-B", path.join(home, setup), "project-init", home],
       {encoding:"utf8", timeout:120000});
     if (init.error || init.status !== 0) throw Error(init.error?.message || init.stdout || init.stderr);
@@ -369,6 +434,7 @@ function installDirector(workspace, source, providers, {dryRun = false, verify =
     }
     // The Core refresh during relocation may update another owned block in the same file.
     routing.apply(routing.plan(canonical, previousHosts, selected));
+    hooks.commit();
   });
   if (moving) relocation(canonical, "finish");
   return message;
@@ -388,11 +454,15 @@ function removeDirector(workspace, source, providers, {dryRun = false} = {}) {
     return host;
   });
   const removed = installed.filter(host => requested.has(host.id));
-  if (!removed.length) return "Selected Director hosts are already absent at " + home;
+  if (!removed.length) {
+    if (previous.context_transition) throw Error("Complete the retained Director hook transition before removal");
+    return "Selected Director hosts are already absent at " + home;
+  }
   const remaining = installed.filter(host => !requested.has(host.id));
   const shared = new Set(remaining.map(host => relativePackage(host, launcher)));
   const bridgeChanges = routing.plan(canonical, installed, remaining);
   const descriptor = {...previous, providers:remaining.map(host => host.id), setup_entry:remaining.length ? routing.setupEntry(remaining[0]) : null};
+  const hooks = workspaceContext(canonical, home, previous, descriptor, [], undefined, null);
   const execute = () => {
     const receipt = manager.receipt(home, true);
     if (receipt.flavor !== "director") throw Error("Director workspace has a different profile");
@@ -417,13 +487,13 @@ function removeDirector(workspace, source, providers, {dryRun = false} = {}) {
         if (fs.existsSync(directory) && !fs.readdirSync(directory).length) fs.rmdirSync(directory);
       }
       routing.apply(bridgeChanges);
-      writeDescriptor(home,descriptor);
+      hooks.commit();
     }
   };
   if (dryRun) execute();
   else setupLock(home, previous, execute);
   const hosts = remaining.length ? remaining.map(host => host.id).join(", ") : "none";
-  return `Director host removal${dryRun ? " preview" : " complete"} at ${home}. Remaining hosts: ${hosts}.`;
+  return `Director host removal${dryRun ? " preview" : " complete"} at ${home}. Remaining hosts: ${hosts}.` + hooks.summary;
 }
 
 module.exports = {workspaceFiles, installDirector, removeDirector, servicePath, workspaceDescriptor, directFlavor};

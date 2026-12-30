@@ -29,6 +29,8 @@ Options:
   --hidden-install <prefix>     Keep direct project tools ignored and use a change category (e.g. maintenance/)
   --with-init                   Add marker-fenced instruction bridge
   --shared-runtime              Use the project-owned workflow runtime with --project
+  --no-context-hooks            Disable owned compact context for selected providers
+  --context-hooks               Enable Claude Code or qualified Codex compact context
   --dry-run                     Print plan without writes or network
   --list                        List providers and skills
   --list-plugins                Inspect installed plugins without setup or dispatch
@@ -115,6 +117,10 @@ function parseArgs(argv) {
     }
     else if (token === "--with-init") args.withInit = true;
     else if (token === "--shared-runtime") args.sharedRuntime = true;
+    else if (token === "--context-hooks" || token === "--no-context-hooks") {
+      if (args.contextHooks !== undefined) throw Error("Select one context hook choice");
+      args.contextHooks = token === "--context-hooks";
+    }
     else if (token === "--dry-run") args.dryRun = true;
     else if (token === "--list") args.list = true;
     else if (token === "--list-plugins") {
@@ -155,6 +161,8 @@ function parseArgs(argv) {
   if (args.agent.length) throw new Error("--agent passthrough is unsupported. Use --list and --only <provider-id>.");
   if (args.global && args.project) throw new Error("--global and --project are mutually exclusive");
   if (args.copy && args.symlink) throw new Error("--copy and --symlink are mutually exclusive");
+  if (args.contextHooks !== undefined && (args.uninstall || args.verify || args.hiddenInstall || args.list || args.listPlugins))
+    throw Error("Choose context hooks only on a visible project installation");
   if (args.uninstall && args.verify) throw new Error("--uninstall and --verify are mutually exclusive");
   if (args.claudePolicy && (args.hiddenInstall || args.verify || args.uninstall || args.list || args.listPlugins)) {
     throw new Error("--claude-policy applies only to a visible Claude Code installation");
@@ -611,7 +619,7 @@ async function main(argv = process.argv.slice(2), {promptFactory} = {}) {
       const providers = args.verify && !args.only.length && !args.all ? [] : selectedProviders(args, matrix);
       if (!args.verify && !providers.length) throw Error("Choose your host with --only <provider-id>. See --list for available hosts.");
       if (args.claudePolicy && !providers.some(provider => provider.id === claudeHost)) throw Error("--claude-policy requires --only claude-code");
-      console.log(directorRuntime.installDirector(workspace, sourceRoot(args), providers, {dryRun: args.dryRun, verify: args.verify}));
+      console.log(directorRuntime.installDirector(workspace, sourceRoot(args), providers, {dryRun: args.dryRun, verify: args.verify, contextHooks: args.contextHooks}));
       const host = providers.find(provider => provider.id === claudeHost);
       if (host && !args.dryRun && !args.verify) {
         const entry = path.join(workspace, ".skill-tree/.director", host.projectPath, "skill-tree-director-setup/scripts/director-entry.py");
@@ -670,12 +678,12 @@ async function main(argv = process.argv.slice(2), {promptFactory} = {}) {
         } else if (args.uninstall) {
           result = manager.uninstall(target, selected, {dryRun: args.dryRun, withInit: args.withInit, recoverPluginPending: false});
         } else {
-          result = manager.install(target, source, flavor, selected, {dryRun: args.dryRun, provider: provider.id,
+          result = manager.install(target, source, flavor, selected, {dryRun: args.dryRun, provider: provider.id, contextHooks: args.contextHooks,
             sharedRuntime: args.sharedRuntime, hiddenInstall: args.hiddenInstall,
             bridges: args.withInit && provider.bridgePath ? [provider.bridgePath] : [], recoverPluginPending: false});
         }
         rows.push({provider: provider.id, ok: true, action: result.action, flavor, changed: result.delta,
-          operation_id: result.operation_id,
+          operation_id: result.operation_id, context_hooks: result.context_hooks ?? result.profile.context_hooks,
           navigation_refresh: result.navigation_refresh,
           workflow_runtime: result.profile.workflow_runtime,
           profile_identity: result.profile.identity, environment_identity: result.profile.environment_id,

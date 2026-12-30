@@ -597,3 +597,104 @@ test('local refresh catches a Web runner major change and omits unsupported fixt
  const root=setup(t);function versions(version){fs.writeFileSync(path.join(root,'package.json'),JSON.stringify({devDependencies:{'@playwright/test':version},scripts:{test:'playwright test'}}));fs.writeFileSync(path.join(root,'package-lock.json'),JSON.stringify({lockfileVersion:3,packages:{'node_modules/@playwright/test':{version}}}));}
  versions('1.56.1');assert.equal(run(root,['--flavor','web']).status,0);const resource=path.join(root,'.agents/skills/skill-tree-work-through-next/references/playwright-testing.md');assert.ok(fs.existsSync(resource));versions('2.0.0');const manager=path.join(root,'.skill-tree/installation/manager.js'),result=runFixture(process.execPath,[manager,'--refresh-profile'],{encoding:'utf8',timeout:15000});assert.equal(result.status,0,result.stdout+result.stderr);assert.ok(!fs.existsSync(resource));const profile=JSON.parse(fs.readFileSync(path.join(root,'.skill-tree/installation/profile.json')));assert.equal(profile.facts.capabilities['playwright-test'].state,'unsupported');assert.ok(profile.gaps.some(g=>g.key==='unavailable-specialization'));assert.equal(profile.facts.packages['@playwright/test'].version,'2.0.0');
 });
+
+test('compact hooks preserve private settings, reject conflicts and retain opt-out', t => {
+  const root=fs.realpathSync(setup(t)),home=setup(t);
+  const local=path.join(root,'.claude/settings.local.json');
+  fs.mkdirSync(path.dirname(local));
+  const other={matcher:'startup',hooks:[{type:'command',command:'echo owner'}]};
+  const original={env:{OWNER:'private-value'},hooks:{SessionStart:[other],Stop:[]}};
+  const save=data=>fs.writeFileSync(local,JSON.stringify(data),{mode:0o600});
+  const read=()=>JSON.parse(fs.readFileSync(local));
+  save(original);
+  const install=(...args)=>runFixture(process.execPath,[cli,'--project','--target',root,'--flavor','general',
+    '--only','claude-code','--non-interactive','--skills','skill-tree-whats-next',...args],
+    {encoding:'utf8',timeout:60000,env:{...process.env,HOME:home}});
+  const ok=(...args)=>{const r=install(...args);assert.equal(r.status,0,r.stdout+r.stderr);return r.stdout;};
+  const preview=ok('--dry-run');
+  assert.match(preview,/settings.local.json/);
+  assert.match(preview,/SessionStart/);
+  assert.doesNotMatch(preview,/private-value/);
+  assert.deepEqual(read(),original);
+  ok();ok();ok('--verify');
+  const current=read(),group=current.hooks.SessionStart[1];
+  assert.equal(current.hooks.SessionStart.length,2);
+  assert.equal(group.matcher,'compact');
+  assert.equal(group.hooks[0].timeout,5);
+  assert.equal(fs.statSync(local).mode&0o777,0o600);
+  save({...current,hooks:{SessionStart:[other,group,group]}});
+  assert.notEqual(install('--verify').status,0);
+  save(current);
+  const edited=structuredClone(current);
+  edited.hooks.SessionStart[1].hooks[0].timeout=90;
+  save(edited);
+  assert.notEqual(install('--uninstall').status,0);
+  assert.deepEqual(read(),edited);
+  save(current);
+  ok('--no-context-hooks');ok();
+  assert.deepEqual(read(),original);
+  ok('--context-hooks');ok('--uninstall');
+  assert.deepEqual(read(),original);
+  for(const raw of ['{','{"hooks":null}','{"hooks":{},"hooks":{}}','{"hooks":{"SessionStart":3}}']){
+    fs.writeFileSync(local,raw);
+    assert.notEqual(install('--context-hooks').status,0);
+    assert.equal(fs.readFileSync(local,'utf8'),raw);
+  }
+});
+
+test('compact hook ownership survives journal interruption and guarded rollback', t => {
+  const root=fs.realpathSync(setup(t)), manager=require('../lib/installation.js');
+  const source=path.resolve(__dirname,'..'),name='skill-tree-whats-next',provider='claude-code';
+  const selection=[{name,provider,rel:'.claude/skills/'+name}];
+  const local=path.join(root,'.claude/settings.local.json');
+  fs.mkdirSync(path.dirname(local));
+  const owner='{"env":{"PRIVATE":"owner"}}\n';
+  fs.writeFileSync(local,owner,{mode:0o600});
+  manager.install(root,source,'general',selection,{provider,contextHooks:false});
+  const rename=fs.renameSync;
+  const interruption=t.mock.method(fs,'renameSync',(from,to)=>{
+    if(to===local && from.includes(path.sep+'.staging'+path.sep))throw Error('interrupted settings activation');
+    return rename(from,to);
+  });
+  assert.throws(()=>manager.install(root,source,'general',selection,{provider,contextHooks:true}),/interrupted settings/);
+  interruption.mock.restore();
+  manager.recover(root);
+  manager.verify(root,source);
+  assert.equal(JSON.parse(fs.readFileSync(local)).hooks.SessionStart.length,1);
+  manager.rollback(root);
+  assert.equal(fs.readFileSync(local,'utf8'),owner);
+  assert.equal(manager.verify(root,source).context_hooks[provider].enabled,false);
+});
+
+test('compact hook qualification keeps unsupported hosts inactive and Codex trust manual', t => {
+  const root=fs.realpathSync(setup(t)),home=setup(t);
+  const bin=path.join(home,'codex'), settings=path.join(root,'.codex/hooks.json');
+  const install=(provider,...args)=>runFixture(process.execPath,[cli,'--project','--target',root,'--flavor','general',
+    '--only',provider,'--non-interactive','--skills','skill-tree-whats-next',...args],
+    {encoding:'utf8',timeout:60000,env:{...process.env,PATH:home+':'+process.env.PATH,HOME:home}});
+  fs.writeFileSync(bin,'#!/bin/sh\necho codex-cli 0.1.0\n',{mode:0o700});
+  assert.match(install('gemini-cli','--context-hooks').stdout,/unsupported/);
+  assert.match(install('codex').stdout,/inactive/);
+  assert.notEqual(install('codex','--context-hooks').status,0);
+  assert.equal(fs.existsSync(settings),false);
+  fs.writeFileSync(bin,'#!/bin/sh\necho codex-cli 0.136.0\n');
+  const preview=install('codex','--context-hooks','--dry-run');
+  assert.match(preview.stdout,/manual hook review/);
+  assert.equal(fs.existsSync(settings),false);
+  assert.equal(install('codex','--context-hooks').status,0);
+  const groups=JSON.parse(fs.readFileSync(settings)).hooks.SessionStart;
+  assert.equal(groups.length,1);
+  assert.equal(groups[0].matcher,'^compact$');
+  assert.equal(fs.existsSync(path.join(home,'.codex')),false);
+  fs.writeFileSync(bin,'#!/bin/sh\nexit 1\n');
+  const failure=runFixture('/bin/sh',['-c',groups[0].hooks[0].command],{cwd:root,timeout:6000,encoding:'utf8',
+    env:{...process.env,PATH:home+':'+process.env.PATH,HOME:home},
+    input:JSON.stringify({cwd:root,source:'compact',hook_event_name:'SessionStart'})});
+  assert.equal(failure.status,0);
+  assert.equal(failure.stdout,'');
+  fs.writeFileSync(bin,'#!/bin/sh\necho codex-cli 0.2.0\n');
+  assert.notEqual(install('codex','--verify').status,0);
+  assert.notEqual(install('codex').status,0);
+  assert.equal(install('codex','--uninstall').status,0);
+  assert.equal(fs.existsSync(settings),false);
+});
