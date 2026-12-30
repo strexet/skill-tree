@@ -94,10 +94,14 @@ mount for rigid pieces, the hinge for articulated trim and the pinned seam for f
 Measure sliding along the support and penetration into the body in millimetres. Measure
 articulation against the planned hinge travel. Keep free cloth motion separate from mount drift.
 
+For a pure looping clip match one full period. For a held blend keep the clock unwrapped
+through the entire hold and measure at least two cycles for each looping contributor.
+
 For every pose-clock sample record the same `attachments` IDs with measured mm, degrees,
 slide, depth, a stable `lod` and `views` keyed by left, right, oblique, front, rear and close.
 For each view pair the evaluated `projected` point with the independently decoded `visible`
-point in pixels. Use null for occlusion. Require coverage at every tick and across all roles.
+point in pixels. Both points must fall inside that camera’s decoded frame.
+Use null for occlusion. Require coverage at every tick and across all roles.
 Resolve detail switches by pinning and replaying each level. If only pixels jump, inspect
 batching and skin refresh before adjusting weights. Inspect runtime contact failures separately.
 After repair replay every affected camera at both normal and slow speeds.
@@ -126,6 +130,10 @@ Use tight transformed vertex bounds for each canopy and the full stand. Split un
 Each canopy declares measured `vertices`, generator `tiers`, `perTier` vertex count and ordered
 `trunks` IDs matched by position to generator groups. The ridge uses two tiers of 21 vertices.
 Never infer stride from the first tree. Each trunk belongs to exactly one group.
+Record each group's `apexXZ` as the world X and Z of its apex in metres. For upright
+tiered crowns the highest transformed vertex of every tier must match that point and
+the trunk renderer’s horizontal centre within 0.00001 m, before saving and after reopening.
+Overlapping crowns still need distinct trunk matches. Hold unsupported layouts for inspection.
 Reopen the saved candidate. Record the candidate pin as `observations.scene`, a fresh
 `inventory` and `lamps` keyed by lamp ID then every obstacle ID. Record true only after
 clearance and the eye-to-diffuser sightline both pass. Preserve approved pitch and dimensions.

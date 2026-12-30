@@ -542,7 +542,7 @@ def valid_blend_intervals(scope, pure):
     return covered == {case for case, row in scope["cases"].items() if row["kind"] == "hold"}
 
 
-def pose_clock_failure(clock, span, views):
+def pose_clock_failure(clock, span, views, *, kind="clip"):
     """Match post-skin landmarks against the same camera at each quarter-frame tick."""
     if not named_map(clock, {"seconds", "samples"}):
         return "missing-clock"
@@ -550,7 +550,7 @@ def pose_clock_failure(clock, span, views):
     first, last = span["start"] * 4, span["end"] * 4
     if not number(seconds) or seconds <= 0 or span["fps"] <= 0:
         return "duration"
-    if span["loop"] and not isclose((last-first)/(4*span["fps"]), seconds, abs_tol=.0001):
+    if kind == "clip" and span["loop"] and not isclose((last-first)/(4*span["fps"]), seconds, abs_tol=.0001):
         return "loop-duration"
     if not isinstance(rows, list) or len(rows) != last-first+1:
         return "missing-samples"
@@ -638,7 +638,7 @@ def attachment_failure(parts, samples):
                     previous.pop((key, role), None)
                     continue
                 if (not named_map(view, {"projected", "visible"})
-                        or any(not isinstance(p, list) or len(p) != 2 or not all(map(number, p))
+                        or any(not isinstance(p, list) or len(p) != 2 or not all(number(x) and x >= 0 for x in p)
                                for p in view.values())):
                     return prefix+"coverage/"+role
                 seen[key].add(role)
@@ -675,9 +675,16 @@ def rendered_clock(root, workshop, clips, clock):
             return f"{role}/coverage"
         for row, frame in zip(clock["samples"], frames):
             obs = row["views"][role]
-            if obs.get("rgba_sha256") != frame or any(obs[k][0] >= width or obs[k][1] >= height
-                                                      for k in ("projected", "visible")):
+            def in_frame(points):
+                return all(0 <= points[k][0] < width and 0 <= points[k][1] < height
+                           for k in ("projected", "visible"))
+
+            if obs.get("rgba_sha256") != frame or not in_frame(obs):
                 return f"{role}/{row['tick']}/render"
+            for key, part in row.get("attachments", {}).items():
+                points = part["views"].get(role)
+                if points is not None and not in_frame(points):
+                    return f"{role}/{row['tick']}/equipment/{key}"
     return None
 
 
@@ -708,17 +715,18 @@ def unity_motion_checks(root, workshop, artifacts, observations, packet, *, veri
             if media:
                 clock = trace.get("pose-clock")
                 if verify_media or clock is not None or "attachments" in scope:
-                    fault = pose_clock_failure(clock, scope["ranges"][case], scope["views"])
+                    fault = pose_clock_failure(clock, scope["ranges"][case], scope["views"],
+                                               kind=scope["cases"][case]["kind"])
+                    category = "recapture"
+                    if not fault and ("attachments" in scope or any("attachments" in r for r in clock["samples"])):
+                        fault = attachment_failure(scope.get("attachments"), clock["samples"])
+                        if fault:
+                            category = "equipment"
                     if not fault and verify_media:
                         fault = rendered_clock(root, workshop, capture["clips"][case], clock)
                     if fault:
-                        result[f"unity-recapture-{case}/{fault}"] = False
+                        result[f"unity-{category}-{case}/{fault}"] = False
                         result["unity-motion-capture"] = False
-                    elif "attachments" in scope or any("attachments" in r for r in clock["samples"]):
-                        fault = attachment_failure(scope.get("attachments"), clock["samples"])
-                        if fault:
-                            result[f"unity-equipment-{case}/{fault}"] = False
-                            result["unity-motion-capture"] = False
                 failure = contact_failure(trace.get("frames"), scope["ranges"][case], scope["cases"][case]["contact"])
                 if failure:
                     category, reason, patch, tick = failure
@@ -1431,6 +1439,11 @@ def vegetation_overlap(bounds, center, axes):
     return True
 
 
+def canopy_anchor(group):
+    apex = group.get("apexXZ")
+    return isinstance(apex, list) and len(apex) == 2 and all(map(number, apex))
+
+
 def vegetation_issue(rows):
     """Run after identity and grouping checks, first on proposed then reopened geometry."""
     def valid(box):
@@ -1440,6 +1453,8 @@ def vegetation_issue(rows):
     def matches(a, b):
         return valid(a) and valid(b) and all(abs(x-y) <= 1e-5 for x, y in zip(a, b))
 
+    trunks = {r["id"]: [(r["bounds"][i]+r["bounds"][i+3])/2 for i in (0, 2)]
+              for r in rows if r["role"] == "trunk"}
     obstacles = []
     for row in rows:
         if row["role"] not in ("obstacle", "rock", "lamp"):
@@ -1474,9 +1489,12 @@ def vegetation_issue(rows):
                     or not all(isinstance(g, dict) and valid(g.get("bounds")) for g in groups)):
                 return f"unsupported canopy groups {key}"
             volumes = [(name, g["bounds"]) for name, g in zip(row["trunks"], groups)]
-            for tree, box in volumes:
-                trunk = next(item["bounds"] for item in rows if item["id"] == tree)
-                if any(not box[j] <= (trunk[j]+trunk[j+3])/2 <= box[j+3] for j in (0, 2)):
+            for (tree, box), group in zip(volumes, groups):
+                if not canopy_anchor(group):
+                    return f"check canopy anchor {tree}"
+                x, z = group["apexXZ"]
+                candidates = [name for name, (tx, tz) in trunks.items() if hypot(x-tx, z-tz) <= 1e-5]
+                if candidates != [tree] or not (box[0] <= x <= box[3] and box[2] <= z <= box[5]):
                     return f"check canopy anchor {tree}"
             union = [(min if i < 3 else max)(b[i] for _, b in volumes) for i in range(6)]
             if not matches(union, row["bounds"]):
@@ -1544,6 +1562,9 @@ def location_issue(plan, reopened=None, probes=None):
             for tree, old, new in zip(row["trunks"], *groups):
                 if any(abs(a-b) > 1e-5 for a, b in zip(old["bounds"], new["bounds"])):
                     return f"changed group bounds {tree}"
+                if (not canopy_anchor(old) or not canopy_anchor(new)
+                        or hypot(*(x-y for x, y in zip(old["apexXZ"], new["apexXZ"]))) > 1e-5):
+                    return f"changed canopy anchor {tree}"
     rocks = {k for k, v in actual.items() if v["role"] in ("rock", "obstacle")}
     for key, row in actual.items():
         if row["role"] == "lamp":

@@ -27,7 +27,7 @@ public static class SkillTreeSceneEdit
     }
 
     [Serializable] class Orientation { public string id; public float[] vectors; }
-    [Serializable] class Group { public float[] bounds; }
+    [Serializable] class Group { public float[] bounds, apexXZ; }
     [Serializable] class Instance
     {
         public string id, role, mesh;
@@ -49,6 +49,12 @@ public static class SkillTreeSceneEdit
         var rotations = oriented.ToDictionary(o => o.id);
         var all = scene.GetRootGameObjects().SelectMany(r => r.GetComponentsInChildren<Renderer>(true))
                        .ToDictionary(r => LocalKey(r));
+        var centers = inventory.Where(t => t.role == "trunk").ToDictionary(t => t.id, t =>
+        {
+            var c = all[t.id].bounds.center;
+            return new Vector2(c.x, c.z);
+        });
+        var trunks = new HashSet<string>(centers.Keys);
         foreach (var row in inventory)
         {
             Require(all.TryGetValue(row.id, out var renderer), "Missing or duplicate renderer " + row.id);
@@ -85,9 +91,28 @@ public static class SkillTreeSceneEdit
                 bounds = new Bounds(renderer.transform.TransformPoint(points[0]), Vector3.zero);
                 for (int i = 0; i < row.groups.Length; ++i)
                 {
+                    var key = row.trunks[i];
+                    Require(trunks.Remove(key), "Missing or duplicate trunk " + key);
+                    var anchor = row.groups[i].apexXZ;
+                    Require(anchor != null && anchor.Length == 2, "Capture canopy anchor " + key);
                     var group = new Bounds(renderer.transform.TransformPoint(points[i * stride]), Vector3.zero);
-                    for (int j = 1; j < stride; ++j)
-                        group.Encapsulate(renderer.transform.TransformPoint(points[i * stride + j]));
+                    for (int tier = 0; tier < row.tiers; ++tier)
+                    {
+                        int start = i * stride + tier * row.perTier;
+                        var apex = renderer.transform.TransformPoint(points[start]);
+                        group.Encapsulate(apex);
+                        for (int j = 1; j < row.perTier; ++j)
+                        {
+                            var point = renderer.transform.TransformPoint(points[start + j]);
+                            group.Encapsulate(point);
+                            if (point.y > apex.y) apex = point;
+                        }
+                        var measured = new Vector2(apex.x, apex.z);
+                        Require(Vector2.Distance(measured, centers[key]) <= .00001f &&
+                                centers.Values.Count(c => Vector2.Distance(measured, c) <= .00001f) == 1 &&
+                                Vector2.Distance(measured, new Vector2(anchor[0], anchor[1])) <= .00001f,
+                                "Mismatched canopy anchor " + key);
+                    }
                     bounds.Encapsulate(group);
                     var box = row.groups[i].bounds;
                     Require(Vector3.Distance(group.min, Point(box)) <= .00001f &&
@@ -99,7 +124,8 @@ public static class SkillTreeSceneEdit
                     Vector3.Distance(bounds.max, Point(row.bounds.Skip(3).ToArray())) <= .00001f,
                     "Unexpected world bounds " + row.id);
         }
-        Require(all.Count == 0 && rotations.Count == 0, "Unlisted renderer or obstacle in scene");
+        Require(all.Count == 0 && rotations.Count == 0 && trunks.Count == 0,
+                "Unlisted renderer, obstacle or unmatched trunk in scene");
     }
 
     static void Require(bool valid, string message)

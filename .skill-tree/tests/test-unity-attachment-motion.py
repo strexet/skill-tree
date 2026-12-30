@@ -20,6 +20,9 @@ class Equipment(unittest.TestCase):
             for k, p in parts.items()}) for i in range(3)]
         rows[1]["attachments"]["deforming"]["views"]["left"] = None
         self.assertIsNone(check(parts, rows))
+        outside = deepcopy(rows)
+        outside[1]["attachments"]["rigid"]["views"]["left"] = dict(projected=[-1, -1], visible=[-1, -1])
+        self.assertIn("rigid/1/coverage/left", check(parts, outside))
         for field, value, reason in (("mm", 2, "rig"), ("degrees", 2, "rig"), ("slide", 4, "sliding"),
                                      ("depth", 3, "penetration"), ("lod", "B", "detail"),
                                      ("mm", float("nan"), "measurement")):

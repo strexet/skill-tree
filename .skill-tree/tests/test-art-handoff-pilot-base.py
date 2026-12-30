@@ -34,6 +34,20 @@ class Startup(unittest.TestCase):
 
 
 class PoseClock(unittest.TestCase):
+    def test_hold_duration(self):
+        check = stages.stage_checks
+        span = dict(fps=24, start=0, end=48, loop=True)
+        views = {"side": "left"}
+        samples = [dict(tick=i, engine=i, time=i/96, refreshed=i/96,
+                        views={"side": dict(shot="left", projected=[4, 7], visible=[4, 7])}) for i in range(193)]
+        clock = dict(seconds=1, samples=samples)
+        hold = dict(basis="weight", samples=[dict(tick=i, phases=[i/96]*2, value=.5) for i in range(193)])
+        self.assertTrue(check.settled_blend(hold, span, .5, "weight"))
+        self.assertEqual(check.pose_clock_failure(clock, span, views), "loop-duration")
+        self.assertIsNone(check.pose_clock_failure(clock, span, views, kind="hold"))
+        samples[-1]["refreshed"] = 1
+        self.assertIn("clock", check.pose_clock_failure(clock, span, views, kind="hold"))
+
     def test_decoded_viewport(self):
         import hashlib
         import subprocess
@@ -48,6 +62,16 @@ class PoseClock(unittest.TestCase):
             view = dict(projected=[3, 5], visible=[3, 5], rgba_sha256=hashlib.sha256(pixels).hexdigest())
             clock = dict(samples=[dict(tick=0, views={"left": view})])
             check = stages.stage_checks.rendered_clock
+            self.assertIsNone(check(root, stages.workshop, clip, clock))
+            part = dict(projected=[15, 15], visible=[15, 15])
+            clock["samples"][0]["attachments"] = {"case": dict(views={"left": part})}
+            self.assertIsNone(check(root, stages.workshop, clip, clock))
+            for key in ("projected", "visible"):
+                for point in ([16, 5], [2, 16], [-1, 0]):
+                    part[key] = point
+                    self.assertEqual(check(root, stages.workshop, clip, clock), "left/0/equipment/case")
+                part[key] = [15, 15]
+            clock["samples"][0]["attachments"]["case"]["views"]["left"] = None
             self.assertIsNone(check(root, stages.workshop, clip, clock))
             view["visible"][0] = 16
             self.assertEqual(check(root, stages.workshop, clip, clock), "left/0/render")
