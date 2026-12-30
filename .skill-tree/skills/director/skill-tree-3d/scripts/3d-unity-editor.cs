@@ -315,6 +315,21 @@ public sealed class SkillTreeClothStudy : IDisposable
         }
     }
 
+    public static void WorldCapsule(CapsuleCollider body, out Vector3 a, out Vector3 b, out float radius)
+    {
+        if (!body || !body.enabled || !body.gameObject.activeInHierarchy)
+            throw new InvalidOperationException("Missing active body capsule.");
+        var t = body.transform;
+        int axis = body.direction;
+        var scale = t.lossyScale;
+        var direction = t.rotation * (axis == 0 ? Vector3.right : axis == 1 ? Vector3.up : Vector3.forward);
+        radius = body.radius * Mathf.Max(Mathf.Abs(scale[(axis + 1) % 3]), Mathf.Abs(scale[(axis + 2) % 3]));
+        var extent = direction * Mathf.Max(0, .5f * body.height * Mathf.Abs(scale[axis]) - radius);
+        Vector3 center = t.TransformPoint(body.center);
+        a = center - extent;
+        b = center + extent;
+    }
+
     public void Restore()
     {
         if (!Simulation) return;

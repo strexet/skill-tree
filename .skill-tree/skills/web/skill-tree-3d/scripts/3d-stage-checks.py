@@ -1210,6 +1210,47 @@ def garment_regions(name, spec, inputs, constraints, require):
             and len({c["path"] for c in body}) == len(body), "Assign explicit body capsules")
 
 
+def particle_clearance(particles, a, b, radius):
+    """Minimum signed point-to-capsule distance in mm and corresponding vertex."""
+    direction = [y-x for x, y in zip(a, b)]
+    norm = sum(x*x for x in direction)
+
+    def distance(point):
+        delta = [x-y for x, y in zip(point, a)]
+        t = sum(x*y for x, y in zip(delta, direction))/norm if norm else 0
+        t = max(0, min(1, t))
+        return 1000*(hypot(*(x-t*y for x, y in zip(delta, direction)))-radius)
+
+    return min((distance(p), i) for i, p in enumerate(particles))
+
+
+def garment_clearance(take, constraints, depths, require):
+    geometry = take.get("geometry")
+    names = [c["path"] for c in constraints["colliders"]]
+    require(isinstance(geometry, list) and len(geometry) == len(depths), "Capture every garment sample")
+
+    def point(p):
+        return isinstance(p, list) and len(p) == 3 and all(number(x) and abs(x) < 1e9 for x in p)
+
+    worst = None
+    for frame, (row, reported) in enumerate(zip(geometry, depths), take["first"]):
+        require(isinstance(row, dict) and type(row.get("frame")) is int and row["frame"] == frame
+                and named_map(row.get("capsules"), names) and isinstance(row.get("particles"), list)
+                and len(row["particles"]) == constraints["vertices"] and all(map(point, row["particles"])),
+                f"Match garment geometry at frame {frame}")
+        minimum = None
+        for name, capsule in row["capsules"].items():
+            require(isinstance(capsule, list) and len(capsule) == 3 and point(capsule[0]) and point(capsule[1])
+                    and number(capsule[2]) and 0 < capsule[2] < 1e9, f"Invalid capsule {name}")
+            mm, index = particle_clearance(row["particles"], *capsule)
+            minimum = mm if minimum is None else min(minimum, mm)
+            if worst is None or mm < worst["clearance_mm"]:
+                worst = dict(clearance_mm=mm, particle=index, collider=name, frame=frame,
+                             seconds=(frame-take["first"])/take["fps"])
+        require(abs(reported-max(0, -minimum)) <= .001, f"Correct penetration depth at frame {frame}")
+    return worst
+
+
 def garment_trial(name, spec, trial, read, keep, require, verify):
     require(bool(spec["free"]) and isinstance(trial, dict)
             and {"inputs", "takes"} <= trial.keys() <= {"inputs", "takes", "review", "target", "players"},
@@ -1218,7 +1259,8 @@ def garment_trial(name, spec, trial, read, keep, require, verify):
     require(named_map(inputs, ("mesh", "motion", "scene", "camera", "constraints", "export")), "Match all study inputs")
     for pin in inputs.values():
         keep(pin)
-    garment_regions(name, spec, inputs, read(inputs["constraints"]), require)
+    constraints = read(inputs["constraints"])
+    garment_regions(name, spec, inputs, constraints, require)
     baseline = spec["baseline"]
     modes = (baseline, "cloth")
     takes = trial["takes"]
@@ -1240,7 +1282,9 @@ def garment_trial(name, spec, trial, read, keep, require, verify):
                     for row in samples), "Record pin error, drape, penetration and motion in mm")
         pin, drape, depth, step = zip(*samples)
         require(number(sum(drape)), "Invalid garment displacement")
-        stats[mode] = dict(pin_mm=max(pin), drape_mm=sum(drape)/len(drape), depth_mm=max(depth),
+        worst = garment_clearance(take, constraints, depth, require)
+        stats[mode] = dict(pin_mm=max(pin), drape_mm=sum(drape)/len(drape), depth_mm=max(0, -worst["clearance_mm"]),
+                           worst=worst,
                            step_mm=max(step))
     require(len(clocks) == 1 and len(captures) == 2, "Match clocks and capture both garment versions")
     target = trial.get("target", {})

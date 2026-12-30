@@ -101,3 +101,15 @@ point in pixels. Use null for occlusion. Require coverage at every tick and acro
 Resolve detail switches by pinning and replaying each level. If only pixels jump, inspect
 batching and skin refresh before adjusting weights. Inspect runtime contact failures separately.
 After repair replay every affected camera at both normal and slow speeds.
+
+### Sampled garment clearance
+
+Include `geometry` in each pinned take alongside the depth summaries. Each entry contains
+an integer `frame` starting at `first`, `particles` in constraint vertex order and a `capsules`
+map keyed by every planned body path. Record each capsule as two sphere centres followed by
+radius. Use WorldCapsule after pose evaluation and transform garment points into the same
+world space in metres. Reject sheared rigs or unknown particle mappings before capture.
+Keep child offsets when transforming the centre. Compare depth in millimetres at each frame
+within 0.001 mm and report the closest particle, collider and elapsed time per take.
+A depth over 2 mm retains the baseline. Sampled clearance cannot establish continuous
+collision safety or replace matched Player budget checks.
