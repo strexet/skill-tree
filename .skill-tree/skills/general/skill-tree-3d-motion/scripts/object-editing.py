@@ -248,8 +248,49 @@ def lighting(root, job, scene):
                 status='review' if issues or uncertain else 'checked', approved=False)
 
 
+def replay_study(root, request):
+    """Check all portable study pins before returning any result references."""
+    def relative(name):
+        return (text(name) and not any(c in name for c in ('\\', ':', '\0'))
+                and all(part not in ('', '.', '..') for part in name.split('/')))
+
+    def unique(pairs):
+        require(len(dict(pairs)) == len(pairs), 'Ambiguous study manifest')
+        return dict(pairs)
+
+    folder = request.get('folder')
+    require(set(request) <= {'step', 'schema', 'folder', 'study', 'manifest'} and relative(folder),
+            'Choose one explicit study root under the selected directory')
+    directory = root / folder
+    require(directory.is_dir() and directory.resolve() == directory, 'Missing or redirected study root')
+    pin = request.get('manifest')
+    require(isinstance(pin, dict) and set(pin) == {'path', 'sha256'} and relative(pin['path']),
+            'Pin a portable study manifest')
+    raw = pinned(root, pin, 'study manifest').read_bytes()
+    require(sha256(raw).hexdigest() == pin['sha256'], 'Study manifest changed')
+    record = json.loads(raw, object_pairs_hook=unique)
+    groups = ('samples', 'native', 'results')
+    require(isinstance(record, dict) and set(record) == {'schema', 'study', *groups}
+            and type(record['schema']) is int and record['schema'] == 1
+            and relative(record['study']) and '/' not in record['study']
+            and record['study'] == request.get('study'), 'Check study identity')
+    seen = set()
+    for group in groups:
+        rows = record[group]
+        require(isinstance(rows, list) and rows, f'Missing {group} evidence')
+        for row in rows:
+            require(isinstance(row, dict) and set(row) == {'path', 'sha256'} and relative(row['path'])
+                    and row['path'].casefold() not in seen, f'Ambiguous {group} locator')
+            pinned(directory, row, group)
+            seen.add(row['path'].casefold())
+    return dict(study=record['study'], manifest_sha256=pin['sha256'], verified=len(seen),
+                samples=record['samples'], native=record['native'], results=record['results'])
+
+
 def operate(root, request, scene=False):
     require(isinstance(request, dict), 'Provide an object edit request')
+    if request.get('step') == 'replay':
+        return replay_study(root, request)
     if request.get('step') == 'lighting':
         return lighting(root, request, scene)
     if request.get("step") in ("preview", "apply", "cancel", "rollback"):

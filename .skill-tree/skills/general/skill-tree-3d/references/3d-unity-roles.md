@@ -127,3 +127,8 @@ Never infer stride from the first tree. Each trunk belongs to exactly one group.
 Reopen the saved candidate. Record the candidate pin as `observations.scene`, a fresh
 `inventory` and `lamps` keyed by lamp ID then every obstacle ID. Record true only after
 clearance and the eye-to-diffuser sightline both pass. Preserve approved pitch and dimensions.
+
+For retained outdoor controls use the shared objects `replay` step and one explicit study
+folder. Pin source scenes, assets and samples, native Editor logs and XML, then the prior
+measurements and Player series. Check all groups before reading the reports. Recompute the
+measurements against the verified relative paths. Keep original results immutable.
