@@ -58,6 +58,11 @@ class DirectorRunAuditTests(unittest.TestCase):
                  self.area('game', 'game', '.', ['status', 'audit', 'launch'])]
         registration = {'director_id': 'pilot', 'areas': areas}
         self.registry.apply({**registration, 'expected_preview_sha256': self.registry.preview(registration)['preview_sha256']})
+        self.undispatched = self._testMethodName == 'test_status_discovers_undispatched_parent_and_matches_parent_audit'
+        if self.undispatched:
+            profile = patch.object(D, '_inspect_profile', return_value={'kind': 'owned-profile', 'sha256': 'a' * 64})
+            profile.start()
+            self.addCleanup(profile.stop)
         self.task = self.create_task()
         self.planner = D._plan_helper(self.registry)
         self.objective_id, self.plan_id, self.director_id = (WF.identity(prefix) for prefix in ('OB', 'PL', 'DR'))
@@ -68,6 +73,9 @@ class DirectorRunAuditTests(unittest.TestCase):
                                        'assignment_ids': ['snapshot-check'], 'owner': {'actor': 'petr',
                                            'reference': 'owner-start', 'kind': 'owner-message'},
                                        'authority': {'snapshot-check': ['launch']}, 'approved_defaults': []})
+        if self.undispatched:
+            self.audit = AUDIT.DirectorAudit(self.registry)
+            return
         result = self.own_runner.dispatch({'director_run_id': self.director_id, 'expected_run_sha256': parent['run_sha256'],
                                            'assignment_id': 'snapshot-check', 'operation': 'start',
                                            'request': {key: value for key, value in fixture.start_request().items()
@@ -100,6 +108,8 @@ class DirectorRunAuditTests(unittest.TestCase):
                  'timing': 'immediate'}
         specs = [{**check, 'id': name, 'sources': [source]} for name, source in (
             (AUDIT.CHECK, AUDIT.INSTALLED), (PRODUCT_CHECK, 'source.txt'), (RUNTIME_CHECK, 'source.txt'))]
+        if self.undispatched:
+            specs = [{**check, 'id': 'probe', 'recipe_id': 'static-inspection', 'sources': ['source.txt']}]
         body = ('Goal:\n- Preserve the selected path.\n\nTouch:\n- source.txt\n\nValidation:\n```json\n'
                 + WF.dump({'checks': specs}) + '```\n\nAcceptance:\n- ' + assertion + '\n')
         return WF.process(self.child, {'selectors': [pending['id']], 'dispositions': {pending['id']:
@@ -119,6 +129,13 @@ class DirectorRunAuditTests(unittest.TestCase):
         scope = {'id': 'snapshot-check', 'area': area, 'depends_on': [], 'authority_ref': 'fixture-owner',
                  'pins': [], 'resources': [], 'effects': ['launch'], 'workspace': 'recorded-worktree',
                  'check': AUDIT.CHECK, 'child': {'task_id': self.task, 'body_sha256': WF.digest(task['body'].encode())}}
+        if self.undispatched:
+            adapter = load('audit_activity_plan', SCRIPTS / 'director-plan-adapters.py')
+            registry, bindings, _ = self.registry._load()
+            sources = adapter.PlanSources(D, self.planner.O, self.planner.C, registry, bindings)
+            scope['capability'] = 'core-task'
+            area['qualification'] = sources.qualify(registry['areas']['game'], 'core-task', legacy=True)
+            self.assertIsNotNone(area['qualification'])
         plan = {'schema': 1, 'director_id': 'pilot', 'plan_id': self.plan_id, 'plan_revision': 1,
                 'objective': {'objective_id': self.objective_id, 'objective_revision': objective['revision'],
                               'objective_sha256': objective['sha256']}, 'assignments': [scope]}
@@ -146,6 +163,59 @@ class DirectorRunAuditTests(unittest.TestCase):
         observed = (self.fixture_generation, self.generation_proof) if generation else None
         with patch.object(AUDIT, '_generation', return_value=observed):
             return self.audit.read(request or self.request)
+
+    def test_status_discovers_undispatched_parent_and_matches_parent_audit(self):
+        rid = self.director_id
+        path = self.fixture.parent / AUDIT.RUNS / (rid.lower() + '.json')
+        state = json.loads(path.read_bytes())
+        state['owner']['reference'] = PRIVATE
+        state['timeline'][0]['recorded_at'] = '2026-12-21T00:00:00Z'
+        path.write_text(WF.dump(state))
+        def compare(now):
+            options = {'now': now, 'threshold_seconds': 300}
+            before = self.files(self.fixture.parent), self.files(self.fixture.root)
+            report = self.registry.status({'activity': options})
+            row, = [r for r in report['parents'] if r['director_run_id'] == rid]
+            self.assertNotIn(PRIVATE, json.dumps(row))
+            self.assertEqual(row['audit'], {'director_run_id': rid, 'selections': []})
+            audit = self.read({**row['audit'], 'activity': options})
+            self.assertEqual(row, audit['activity'])
+            self.assertEqual(before, (self.files(self.fixture.parent), self.files(self.fixture.root)))
+            return row
+        self.assertFalse(compare('2026-12-21T00:04:59Z')['stalled'])
+        ready = compare('2026-12-21T00:05:00Z')
+        self.assertTrue(ready['stalled'])
+        self.assertEqual(ready['eligible'], 1, ready)
+        state['authority']['snapshot-check'] = []
+        path.write_text(WF.dump(state))
+        held = compare('2026-12-21T00:06:00Z')
+        self.assertEqual((held['eligible'], held['idle']), (0, 'held'))
+        state['timeline'][0]['recorded_at'] = 'unparseable'
+        path.write_text(WF.dump(state))
+        self.assertIsNone(compare('2026-12-21T01:00:00Z')['age_seconds'])
+        state['timeline'][0].pop('recorded_at')
+        path.write_text(WF.dump(state))
+        self.assertIsNone(compare('2026-12-21T01:00:00Z')['age_seconds'])
+        state.pop('timeline')
+        path.write_text(WF.dump(state))
+        self.assertEqual(compare('2026-12-21T01:00:00Z')['coverage'], 'unknown')
+
+    def test_parent_activity_reads_child_before_recent_run_limit(self):
+        registry, bindings, _ = self.registry._load()
+        qid = registry['areas']['game']['queue_id']
+        queue = D._status_queue(qid, bindings['queues'][qid])
+        runs = queue['state']['run_registry']['runs']
+        for i in range(21):
+            key = WF.identity('WR')
+            runs[key] = dict(runs[self.run_id], id=key, started_at='2099-01-01T00:00:00Z')
+        options = {'now': WF.now(), 'threshold_seconds': 3600}
+        with patch.object(D, '_status_queue', return_value=queue):
+            view = self.registry.status({'activity': options})
+        self.assertNotIn(self.run_id, [row['run_id'] for row in view['project_work'][0]['runs']])
+        parent, = view['parents']
+        self.assertEqual(parent['coverage'], 'observed')
+        self.assertFalse(parent['stalled'])
+        self.assertEqual(parent, self.read({**parent['audit'], 'activity': options})['activity'])
 
     def test_duplicate_source_receipts_group_and_keep_other_signals_out_of_pending(self):
         runtime = self.record(RUNTIME_CHECK, classification='transport-uncertainty', result='unavailable', signature=PRIVATE)

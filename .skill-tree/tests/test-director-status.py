@@ -62,6 +62,49 @@ class DirectorStatusTests(unittest.TestCase):
                                    'local_base_authorization': 'Disposable Director status control authorizes local base.',
                                    'worktree': str(path)})
 
+    def test_stalled_parent_requires_separate_proof_of_idle_work(self):
+        parent = {'phase': 'running', 'director_run_id': WF.identity('DR'),
+                  'assignments': {str(i): {'dispatches': {}} for i in range(6)},
+                  'timeline': [{'sequence': 1, 'event': 'run-started', 'recorded_at': '2026-12-21T00:00:00Z'}]}
+        options = {'now': '2026-12-21T00:05:00Z', 'threshold_seconds': 300}
+        def observe(**kw):
+            return DIRECTOR._assess_parent(parent, options, **kw)
+        self.assertTrue(observe()['stalled'])
+        self.assertEqual(observe()['idle'], 'unknown')
+        self.assertEqual(observe()['assignments'], 6)
+        parent['supervision'] = {'units': {}}
+        eligible = {'eligible': 1, 'holds': {}, 'identity': 'a' * 64}
+        start = observe(eligibility=eligible)
+        self.assertEqual(start['idle'], 'observing')
+        options['previous'] = {parent['director_run_id']: start['observation']}
+        options['now'] = '2026-12-21T00:10:00Z'
+        self.assertEqual(observe(eligibility=eligible)['idle'], 'actionable')
+        self.assertEqual(observe(eligibility=dict(eligible, identity='b' * 64))['idle'], 'observing')
+        held = {'eligible': 0, 'holds': {'review-scope-unverified': 6}, 'identity': 'c' * 64}
+        self.assertEqual(observe(eligibility=held)['idle'], 'held')
+        parent['supervision']['units'] = {'unit': {'current_generation': 1, 'attempts': {'1': {
+            'status': 'running', 'last_heartbeat_at': options['now'], 'last_progress_at': options['now']}}}}
+        self.assertFalse(observe(eligibility=eligible)['stalled'])
+        self.assertEqual(observe(eligibility=eligible)['idle'], 'active')
+        parent['supervision']['units']['unit']['attempts']['1']['last_progress_at'] = parent['timeline'][0]['recorded_at']
+        parent['timeline'].append({'sequence': 2, 'event': 'supervision-heartbeat', 'recorded_at': options['now']})
+        self.assertTrue(observe(eligibility=eligible)['stalled'])
+        self.assertEqual(observe(eligibility=eligible)['workers'], 'active')
+        self.assertEqual(observe(eligibility=eligible)['idle'], 'active')
+        parent['supervision']['units'] = {}
+        parent['assignments']['1']['dispatches']['start'] = {'status': 'recorded'}
+        self.assertEqual(observe(eligibility=eligible)['idle'], 'unknown')
+        with patch.object(DIRECTOR, '_run_helper', return_value=False) as gate:
+            self.assertIsNone(DIRECTOR._eligible_work(None, parent, 'a' * 64, {'0': {}}, {}))
+            self.assertEqual(gate.call_args.args[1], 'observe-launches')
+        for phase in ('paused', 'cancelled', 'completed'):
+            parent['phase'] = phase
+            self.assertFalse(observe()['stalled'])
+        parent['phase'] = 'running'
+        parent.pop('timeline')
+        self.assertIsNone(observe()['age_seconds'])
+        self.assertEqual(observe()['idle'], 'unknown')
+
     def test_status_preserves_all_bytes_and_reports_independent_work(self):
         art = self.task(self.repo, 'Build lantern art')
         story = self.task(self.repo, 'Review lantern story')

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from contextlib import nullcontext
+from datetime import datetime, timezone
 from copy import deepcopy
 import hashlib
 import importlib.util
@@ -1400,7 +1401,8 @@ class DirectorRegistry:
     def status(self, payload=None):
         """Project current areas and explicit assignment references without taking any writer lock."""
         payload = {} if payload is None else payload
-        _object(payload, set(), {'assignments', 'project_work', 'area_ids'})
+        _object(payload, set(), {'assignments', 'project_work', 'area_ids', 'activity'})
+        activity = _activity_options(payload.get('activity', {}))
         requests = payload.get('assignments', [])
         _require(isinstance(requests, list), 'Assignments require an exact list')
         registry, bindings, _ = self._load()
@@ -1460,11 +1462,55 @@ class DirectorRegistry:
         return {
             'schema': 1, 'director_id': registry['director_id'], 'registry_revision': registry['revision'],
             'areas': result_areas, 'assignments': projections, 'resource_holders': resources,
+            'parents': self._parent_activity({**registry, 'areas': areas}, queues, activity),
             'project_work': self._project_work({**registry, 'areas':areas}, queues, payload.get('project_work')),
             'available_independent': [entry['id'] for entry in projections
                                       if entry['state'] == 'ready' and not entry['prerequisites']],
             'role_profiles': _role_profiles(areas, queues),
         }
+
+    def _parent_activity(self, registry, queues, options, focus=None):
+        directory = '.skill-tree/director/runs'
+        paths = sorted(_safe_path(self.root, directory).glob('dr-*.json'))
+        if not paths:
+            return []
+        rows = []
+        plans = _plan_helper(self)
+        for path in paths:
+            if focus and path.stem != focus.lower():
+                continue
+            try:
+                parent, sha = _read(self.root, f'{directory}/{path.name}')
+                rid = parent['director_run_id']
+                if (parent.get('schema') != 1 or not WF.valid_id(rid, 'DR') or path.stem != rid.lower()
+                        or parent['director_id'] != registry['director_id']
+                        or parent['phase'] not in {'running', 'paused', 'cancelled', 'completed'}):
+                    continue
+                plan, digest = plans.frozen({k: parent[k] for k in ('objective_id', 'plan_id', 'plan_revision')})
+                if digest != parent['plan_sha256']:
+                    continue
+                specs = {s['id']: s for s in plan['assignments'] if s['id'] in parent['assignments']}
+                if not specs or specs.keys() != parent['assignments'].keys():
+                    continue
+                if any(not _activity_area(registry['areas'].get(s['area']['id']), s['area']) for s in specs.values()):
+                    continue
+                times, pending = [], {}
+                for name, spec in specs.items():
+                    state = parent['assignments'][name]
+                    qid = spec['area']['queue_id']
+                    start = state['dispatches'].get('start')
+                    if start:
+                        times.append(_child_progress(queues.get(qid), parent, name, start, qid))
+                    elif not state.get('completed'):
+                        pending[name] = spec
+                eligibility = None
+                if options.get('preview') and parent['phase'] == 'running':
+                    eligibility = _eligible_work(self, parent, sha, pending, queues)
+                if WF.file_hash(path) == sha:
+                    rows.append(_assess_parent(parent, options, children=times, eligibility=eligibility))
+            except (ValueError, KeyError, TypeError, AttributeError, OSError, subprocess.TimeoutExpired):
+                continue
+        return rows
 
     def _project_work(self, registry, queues, selection):
         whole = {area['id']: area for area in registry['areas'].values()
@@ -1662,6 +1708,166 @@ def _dirty_paths(root):
 
 def _overlap(first, second):
     return first.is_relative_to(second) or second.is_relative_to(first)
+
+
+PARENT_EVENTS = {'run-started', 'run-paused', 'run-resumed', 'run-cancelled', 'workers-changed',
+              'implement-all-frontier', 'child-released', 'dispatch-prepared', 'dispatch-invoking',
+              'dispatch-recorded', 'dispatch-failed', 'question-prepared', 'question-held', 'answer-recorded',
+              'answer-delivered', 'question-failed', 'assignment-completed', 'queue-effects-completed',
+              'batch-queue-effects-completed', 'batch-run-completed', 'run-completed'}
+PARENT_EVENTS.update('supervision-' + name for name in (
+    'assign', 'pickup', 'heartbeat', 'progress', 'wait', 'recover', 'submit', 'stalled'))
+
+
+def _utc(value):
+    if not isinstance(value, str) or len(value) > 40:
+        return None
+    try:
+        instant = datetime.fromisoformat(value.replace('Z', '+00:00'))
+        return instant.astimezone(timezone.utc) if instant.tzinfo else None
+    except (ValueError, OverflowError):
+        return None
+
+
+def _activity_options(options):
+    _object(options, set(), {'now', 'threshold_seconds', 'previous'})
+    threshold = options.get('threshold_seconds', 1800)
+    _require(type(threshold) is int and threshold > 0, 'Use a positive idle threshold in seconds')
+    _require(isinstance(options.get('previous', {}), dict), 'Previous observations must be keyed by run')
+    return {'now': WF.now(), 'threshold_seconds': threshold, 'preview': bool(options), **options}
+
+
+def _assess_parent(parent, options, *, children=(), eligibility=None):
+    """Report observed silence separately from continuously available work."""
+    rid, phase = parent['director_run_id'], parent['phase']
+    now = _utc(options['now'])
+    threshold = options['threshold_seconds']
+    timeline = parent.get('timeline') or []
+    complete = bool(timeline and timeline[0].get('event') == 'run-started' and now)
+    marks, latest = [], None
+    for index, row in enumerate(timeline, 1):
+        instant = _utc(row.get('recorded_at'))
+        if (not instant or row.get('sequence') != index or row.get('event') not in PARENT_EVENTS
+                or (latest and instant < latest) or (now and instant > now)):
+            complete = False
+            continue
+        latest = instant
+        if row['event'] not in {'supervision-heartbeat', 'supervision-stalled'}:
+            marks.append((instant, row['event']))
+    for child in children:
+        if child is None:
+            complete = False
+        else:
+            marks.append((child, 'child-checkpoint'))
+    policy = parent.get('supervision', {})
+    units = policy.get('units')
+    workers = 'inactive' if isinstance(units, dict) else 'unknown'
+    for unit in (units or {}).values():
+        attempt = unit['attempts'][str(unit['current_generation'])]
+        status = attempt['status']
+        if status in ('completed', 'released'):
+            continue
+        heartbeat = _utc(attempt.get('last_heartbeat_at'))
+        progress = _utc(attempt.get('last_progress_at'))
+        if status == 'running' and heartbeat and progress and now and max(heartbeat, progress) <= now:
+            marks.append((progress, 'worker-progress'))
+            if (now - heartbeat).total_seconds() < policy.get('heartbeat_timeout_seconds', threshold):
+                workers = 'active'
+                continue
+        if workers != 'active':
+            workers = 'unknown'
+    if workers == 'inactive' and any(a.get('dispatches', {}).get('start') and not a.get('completed')
+                                     for a in parent['assignments'].values()):
+        workers = 'unknown'
+    last, event = max(marks, key=lambda x: x[0]) if marks else (None, None)
+    age = int((now - last).total_seconds()) if complete and last and now >= last else None
+    row = {'director_run_id': rid, 'phase': phase, 'assignments': len(parent['assignments']),
+           'audit': {'director_run_id': rid, 'selections': []}, 'last_event': event,
+           'last_at': last.isoformat() if last else None, 'age_seconds': age,
+           'coverage': 'observed' if age is not None else 'unknown', 'workers': workers,
+           'stalled': phase == 'running' and age is not None and age >= threshold,
+           'eligible': eligibility['eligible'] if eligibility else None,
+           'holds': eligibility['holds'] if eligibility else {}, 'idle': 'unknown'}
+    if phase != 'running':
+        row['idle'] = phase
+    elif age is None:
+        return row
+    elif workers == 'active':
+        row['idle'] = 'active'
+    elif eligibility and not eligibility['eligible']:
+        row['idle'] = 'held' if eligibility['holds'] else 'empty'
+    elif eligibility and workers == 'inactive':
+        identity = _digest([rid, parent, eligibility])
+        previous = options.get('previous', {}).get(rid)
+        since = _utc(previous.get('since')) if isinstance(previous, dict) and previous.get('identity') == identity else None
+        if not since or not last <= since <= now:
+            since = now
+        row['observation'] = {'identity': identity, 'since': since.isoformat()}
+        row['idle'] = 'actionable' if (now - since).total_seconds() >= threshold else 'observing'
+    return row
+
+
+ACTIVITY_ERRORS = (ValueError, KeyError, TypeError, AttributeError, OSError, subprocess.TimeoutExpired)
+
+
+def _activity_area(area, frozen):
+    return (area and {'audit', 'status'} <= set(area['allowed_effects'])
+            and all(area[k] == frozen[k] for k in ('queue_id', 'repo_id', 'scope')))
+
+
+def _child_progress(queue, parent, name, start, qid):
+    try:
+        if not queue or queue['status'] != 'ready' or queue['local_claims'] or start['status'] != 'recorded':
+            return None
+        store = WF.Store(queue['root'], route_queue=False, neutral=True)
+        registry = queue['state']['run_registry']
+        rid = start['result']['id']
+        run = registry['runs'][rid]
+        envelope = {'schema': 1, 'director_id': parent['director_id'], 'queue_id': qid,
+                    'assignment_id': name, 'plan_sha256': parent['plan_sha256']}
+        observed = WF.director_dispatch_helper().observe(store, {'operation': 'start', 'director_dispatch': envelope})
+        if (observed['receipt']['receipt_sha256'] != start['receipt_sha256'] or observed['observed_result'] != run):
+            return None
+        latest = [e for e in WF.run_event_history(store, rid) if e['id'] in registry['applied_events']
+                  and e['sequence'] == registry['event_sequences'][rid] and e['queue_id'] == qid]
+        if len(latest) == 1 and latest[0]['checkpoint_after'] == run:
+            return _utc(WF.run_event_recorded_at(latest[0]))
+    except ACTIVITY_ERRORS:
+        return None
+
+
+def _eligible_work(director, parent, sha, pending, queues):
+    """Observe current Director gates followed by exact queue eligibility."""
+    try:
+        if not pending:
+            return None
+        observed = _run_helper(director, 'observe-launches', {
+            'director_run_id': parent['director_run_id'], 'expected_run_sha256': sha, 'names': sorted(pending)})
+        if not observed:
+            return None
+        candidates, holds = observed
+        groups, digests = {}, {}
+        for name, (tid, queue_sha) in candidates.items():
+            spec = pending[name]
+            qid = spec['area']['queue_id']
+            queue = queues[qid]
+            if queue['status'] != 'ready' or queue['local_claims'] or digests.setdefault(qid, queue_sha) != queue_sha:
+                return None
+            groups.setdefault(qid, {})[tid] = spec.get('resources', [])
+        preview = WF.owned_module('director_idle_preview', Path(__file__).with_name('parallel-preview.py'))
+        count, evidence = 0, {}
+        for qid, tasks in groups.items():
+            store = WF.Store(queues[qid]['root'], route_queue=False, neutral=True)
+            plan = preview.preview(store, len(tasks), list(tasks), declared_resources=tasks)
+            if plan['snapshot']['queue_sha256'] != digests[qid]:
+                return None
+            count += len(plan['selected_ids'])
+            evidence[qid] = [plan['snapshot'], plan['selected_ids']]
+            for kind, group in plan['parallel']['holds'].items():
+                holds[kind] = holds.get(kind, 0) + group['count']
+        return {'eligible': count, 'holds': holds, 'identity': _digest(evidence)}
+    except ACTIVITY_ERRORS:
+        return None
 
 
 def _status_queue(queue_id, binding):

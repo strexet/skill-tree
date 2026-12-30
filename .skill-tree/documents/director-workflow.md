@@ -2,6 +2,14 @@
 
 Director coordinates related Skill Tree areas from one Codex conversation. The parent workspace owns a project objective, exact cross-area assignments, assignment dependencies and a review record. Narrative owns canon, art owns approved references and models, Unity owns game implementation and tests, and an optional public area owns published material. The source maintenance area owns Skill Tree implementation tasks. Each area retains the applicable Skill Tree queue, authorizations, runtime bindings and acceptance rules.
 
+## Observe parent progress
+
+Workspace status includes `parents` for frozen assignments within the selected status and audit areas. Parent discovery precedes the twenty-row child limit. Use a row's `audit` object to inspect the parent timeline, including when no child was dispatched.
+
+Supply `activity` with `threshold_seconds` (default 1800) and optionally an aware ISO 8601 `now` for a reproducible observation. Use the same options for status and audit. A running parent reaching the threshold without observed progress shows `stalled`. Missing clocks or unverified child receipts leave coverage unknown. A heartbeat can show worker activity while useful progress remains overdue.
+
+A nonempty activity request also checks dispatch eligibility on demand. To compare observations, pass the previous row's `observation` under `activity.previous` keyed by Director run ID. The actionable signal requires matching observed eligibility over the threshold and evidence of inactive workers. A changed scope starts a new observation. Missing worker or eligibility data leaves idle time unconfirmed. Observations cannot authorize a dispatch, terminate a worker or prove what happened between samples.
+
 ## Ownership and identity
 
 Version 1 portable metadata has a stable Director ID, area IDs, objective IDs and assignment IDs. Each area records the area role, canonical queue identity, Git identity when applicable, repository-relative scope, declared capabilities, supported interface and allowed effects. A local binding resolves the area identity to current checkout or runtime paths. A moved path requires identity verification and an explicit rebind. An unavailable binding leaves the area visible with binding status and the last accepted evidence.

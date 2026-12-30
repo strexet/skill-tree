@@ -400,11 +400,7 @@ def _pending_attempts(state, run_id, task_ids):
 
 
 def _parent_timeline(director):
-    events = {'run-started', 'run-paused', 'run-resumed', 'run-cancelled', 'workers-changed',
-              'implement-all-frontier', 'child-released', 'dispatch-prepared', 'dispatch-invoking',
-              'dispatch-recorded', 'dispatch-failed', 'question-prepared', 'question-held', 'answer-recorded',
-              'answer-delivered', 'question-failed', 'assignment-completed', 'queue-effects-completed',
-              'batch-queue-effects-completed', 'batch-run-completed', 'run-completed'}
+    events = D.PARENT_EVENTS
     codes = {'operation': {'intake', 'process', 'start'}, 'origin': {'owner', 'approved-default'},
              'phase': {'running', 'paused', 'cancelled', 'preparing', 'waiting', 'answer-recorded', 'delivered', 'completed'},
              'disposition': {'resolved'},
@@ -416,7 +412,7 @@ def _parent_timeline(director):
     for sequence, event in enumerate(director.get('timeline', []), 1):
         timestamp = _time(event.get('recorded_at'))
         D._require(type(event.get('sequence')) is int and event['sequence'] == sequence
-                   and event.get('event') in events and timestamp,
+                   and event.get('event') in events,
                    'Director timeline contains an invalid event identity')
         detail = {'sequence': sequence, 'event': event['event'], 'recorded_at': timestamp}
         assignment_id = event.get('assignment_id')
@@ -833,7 +829,7 @@ class DirectorAudit:
                 'repair_proposal':proposal}
 
     def read(self, request):
-        D._object(request, {'director_run_id', 'selections'})
+        D._object(request, {'director_run_id', 'selections'}, {'activity'})
         run_id = request['director_run_id']
         selections = request['selections']
         D._require(D.WF.valid_id(run_id, 'DR') and isinstance(selections, list),
@@ -865,6 +861,8 @@ class DirectorAudit:
             child_timeline.extend(timeline)
         parent_scope = {name: _parent_assignment_status(state) for name, state in sorted(director['assignments'].items())}
         parent_timeline = list(_parent_timeline(director))
+        if any(not event['recorded_at'] for event in parent_timeline):
+            all_gaps.append({'director_run_id': run_id, 'reason': 'director-timeline-clock-unavailable'})
         if not parent_timeline or parent_timeline[0]['event'] != 'run-started':
             all_gaps.append({'director_run_id': run_id, 'reason': 'director-timeline-start-unavailable'})
         _quiet(self.root)
@@ -882,6 +880,18 @@ class DirectorAudit:
                   'child_timeline': sorted(child_timeline, key=order),
                   'findings': [all_findings[key] for key in sorted(all_findings)],
                   'observations': sorted(all_observations, key=order), 'coverage_gaps': sorted(all_gaps, key=order)}
+        if 'activity' in request:
+            options = D._activity_options(request['activity'])
+            required = {assignments[name]['area']['queue_id'] for name in director['assignments']}
+            D._require(all(D._activity_area(registry['areas'].get(assignments[name]['area']['id']),
+                                            assignments[name]['area']) for name in director['assignments']),
+                       'Parent activity requires authorized status and audit areas')
+            queues = {qid: D._status_queue(qid, binding) for qid, binding in (bindings or {}).get('queues', {}).items()
+                      if qid in required}
+            rows = self.registry._parent_activity(registry, queues, options, run_id)
+            D._require(len(rows) == 1 and D.WF.file_hash(D._safe_path(self.root, run_path)) == run_sha,
+                       'Parent activity requires current status and audit scope')
+            result['activity'] = rows[0]
         return {**result, 'audit_sha256': D._digest(result)}
 
 

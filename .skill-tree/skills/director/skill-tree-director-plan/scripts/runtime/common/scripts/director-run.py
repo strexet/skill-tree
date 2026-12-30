@@ -891,6 +891,48 @@ class DirectorRun:
                    f"Original dispatch receipt changed for {spec['id']}/{operation}")
         return receipt
 
+    def observe_launches(self, payload):
+        """Recheck dispatch prerequisites without writing a claim, replaying or launching."""
+        _, state, sha = self._load(payload['director_run_id'])
+        _same_guard(sha, payload['expected_run_sha256'])
+        if state['phase'] != 'running' or D.WS.update_request(self.store.root):
+            return None
+        plan = self._plan_for(state)
+        self.current_plan(plan)
+        managed = 'implement_all' in state
+        specs = {spec['id']: spec for spec in plan['assignments']}
+        assignments = self._view(state, sha, plan)['assignments']
+        helper = D.WF.director_dispatch_helper()
+        holds, candidates = {}, {}
+        names = set(payload['names'])
+        if managed:
+            gate = self._observed_gate(state, plan)
+            if gate['gate'] or set(gate['eligible_assignment_ids']) - names:
+                return None
+            if gate['frontier']:
+                holds['managed'] = len(gate['frontier'])
+            names = set(gate['eligible_assignment_ids'])
+        for name in sorted(names):
+            spec = specs[name]
+            record = state['assignments'][name]
+            if assignments[name]['next'] != 'start' or 'launch' not in state['authority'][name]:
+                holds['director-hold'] = holds.get('director-hold', 0) + 1
+                continue
+            try:
+                child = D.WF.Store(self._area_for_run(state, spec), neutral=True)
+                self._check_resources(spec, child)
+                envelope = self._envelope(state, spec)
+                helper.require_available_plan_claim(self.store, child, 'start', envelope)
+                if helper.observe(child, {'operation': 'start', 'director_dispatch': envelope})['receipt']:
+                    return None
+                queue_sha = D.WF.digest(child.text().encode())
+                _, launch = self._dispatch_request('start', {'expected_source_hash': queue_sha},
+                                                   spec, record, child, False, None, managed=managed)
+                candidates[name] = (launch['selector'], queue_sha)
+            except ResourceUnavailable:
+                holds['resource'] = holds.get('resource', 0) + 1
+        return candidates, holds
+
     def _observed_gate(self, state, plan):
         """Recompute the managed frontier without dispatching, incorporating or writing."""
         try:
@@ -2584,6 +2626,8 @@ def run(registry, planner, command, payload, *, compact_receipts=None):
         return observed == {'status': 'verified', **expected}
 
     engine = DirectorRun(registry, planner.frozen, check_area, check_current, verify_pin, handoffs.superseded_assignments)
+    if command == 'observe-launches':
+        return engine.observe_launches(payload)
     if command == 'managed-selection':
         child = D.WF.Store(Path(payload['checkout']), neutral=True)
         target = _managed_target(child.root, payload.get('target_branch'))

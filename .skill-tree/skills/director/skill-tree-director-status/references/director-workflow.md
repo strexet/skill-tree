@@ -24,6 +24,14 @@ Use the shared root profile for areas in the same repository. External areas ret
 
 Read the [capability pins](director-capabilities.json). Accepted Narrative snapshots and representative fixture adapters retain separate identities. Unintegrated ArtWorkshop and logs adapters remain visible prerequisites. A source or fixture observation does not admit an unverified adapter.
 
+## Observe parent progress
+
+Workspace status includes `parents` for frozen assignments within the selected status and audit areas. Parent discovery precedes the twenty-row child limit. Use a row's `audit` object to inspect the parent timeline, including when no child was dispatched.
+
+Supply `activity` with `threshold_seconds` (default 1800) and optionally an aware ISO 8601 `now` for a reproducible observation. Use the same options for status and audit. A running parent reaching the threshold without observed progress shows `stalled`. Missing clocks or unverified child receipts leave coverage unknown. A heartbeat can show worker activity while useful progress remains overdue.
+
+A nonempty activity request also checks dispatch eligibility on demand. To compare observations, pass the previous row's `observation` under `activity.previous` keyed by Director run ID. The actionable signal requires matching observed eligibility over the threshold and evidence of inactive workers. A changed scope starts a new observation. Missing worker or eligibility data leaves idle time unconfirmed. Observations cannot authorize a dispatch, terminate a worker or prove what happened between samples.
+
 ## Reconcile a child assignment
 
 Run the child Core `advance` and `begin` commands in the selected checkout before assigning edits to a worker. Verify the task ID and the successful `begin` acknowledgement. If declared task paths already contain edits, preserve the files and reconcile file ownership before retrying.
