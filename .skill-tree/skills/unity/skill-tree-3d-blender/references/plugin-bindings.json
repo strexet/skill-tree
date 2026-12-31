@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "7c94c614c09c003e8813654032dde4a1ea8839b2f29bc7bc2755ec80ce8c3d6d",
+  "identity": "4c00a5a2ec0562b90aed0a3d190a712b8f46c6a907022ad8e51d6fa8ecbac06b",
   "operation": "skill-tree-3d-blender",
   "operations": {
     "skill-tree-2d": {
@@ -3855,12 +3855,12 @@
     "references/pending-task-intake.md": "27690de0cad782bb71ba1a42d8d4e470cfa5644de545ccda82fc605e2870fd17",
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
     "references/project-profile.md": "f13552653d70cb0c47fe5973723bf12fea1beb915d487d630f0182cc43c08349",
-    "references/run-workspaces.md": "1928872b88b976853333d808c171dd02df17dd531800cc1d4302daeda5502b94",
+    "references/run-workspaces.md": "12a4d3b917f694807322a5163d5f350396c0a5c2c26ed2e570229e5c9b9fd608",
     "references/ugui-testing.md": "873c236f793ff3c9ece8f0d0346c5c48513e8220406fce216751571c58b79073",
     "references/unity-development.md": "c2c0791c307eff781834c6ebacca356548dd5a0581b38c71eb45f8fe8449389a",
     "references/unity-safety.md": "c4a96cdb4bc35a98fcab8ba6bf9c983252cd73d1cefaa439669cedcbed357df0",
     "references/validation-policy.md": "8173c30c9f5b31d357ab3bdee650441d73e22437f320885beb6f0a56ee205394",
-    "references/workflow-metadata.md": "ee920470b26480ea380199a9cbbb69289a2959106854b0a89a1d0df019d065ba",
+    "references/workflow-metadata.md": "6e0f93557978d66d044b0606076c535c6cc36cdb6c572e3585ec580bce50f353",
     "scripts/2d-animation.py": "0dbcac1bbe6c33a9fce397d42058be86f8e28bc2af7b58b012256dec4f73bf86",
     "scripts/2d-art-review.py": "28579971c4c97b5d33e31d9e2bb5ccf524a4894408d2eaff4a0ad119c6922f57",
     "scripts/2d-brief.py": "96f5f22c63311594e4ce9e83ad70f6861470ca2d487f05536cb8a3b7170fb3be",
@@ -3912,7 +3912,7 @@
     "scripts/run-workspaces.py": "2606687dec08f196a5f45a33a84e69a802624a28e86fdf28e481d763e1d72313",
     "scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
     "scripts/validate-document-rules.py": "a0013d69b2908ffbe7e8187285105fd1ddb2acccb234925edb893e87b1512472",
-    "scripts/workflow-state.py": "278bd053d722f8bc2136667740b65be2adad0210d39493bbe165f8f787a823cc"
+    "scripts/workflow-state.py": "48e688a7f46c915283335563e9afa12917147d690a96e52353db8342d0ab5474"
   },
   "packages": {},
   "parameter_defaults": {},
