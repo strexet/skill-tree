@@ -6621,6 +6621,26 @@ def replay_worktree_cleanup(record, external_removal, archive=None):
     return record
 
 
+def open_run_revalidations(state, run_id):
+    """Return the tasks whose completed-contract revalidation is still open for the run."""
+    return sorted(tid for tid, entry in (state.get('task_progress') or {}).items()
+                  if entry.get('run_id') == run_id and entry.get('revalidation'))
+
+
+def revalidation_close_step(run_id, task_id):
+    return ('workflow-state.py accept-revalidation <run-worktree> --run-id ' + run_id
+            + ' --input {"task_id":"' + task_id + '"}')
+
+
+def require_closed_revalidation(state, run):
+    """Keep the worktree while accept-revalidation still needs it."""
+    open_ids = open_run_revalidations(state, run['id'])
+    if open_ids:
+        raise WorkflowError('Close the open revalidation of ' + ', '.join(open_ids) + ' before worktree cleanup. Run '
+                            + revalidation_close_step(run['id'], open_ids[0])
+                            + ' for each listed task, then retry cleanup-worktree')
+
+
 def cleanup_deferral(result, error):
     """Add the offending worktree paths to the response only; the persisted record keeps the generic reason."""
     if isinstance(error, workspaces.CleanupContentError):
@@ -6699,6 +6719,7 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
                            'After resolving the stop, use workflow-state.py checkpoint <canonical-root> --run-id '
                            +run['id']+' --input resume.json with {"stop_reason":null}, then retry cleanup-worktree')
             raise WorkflowError('Controller stop_reason='+str(run['stop_reason'])+'. '+instruction)
+        require_closed_revalidation(state, run)
         scope = cleanup_delivery_scope(store, run, archive)
         if locked_scope is not None and locked_scope != scope:
             raise WorkflowError('The delivery target changed before cleanup obtained its locks')
@@ -9675,6 +9696,93 @@ def repair_finished_run(store, payload, *, apply=False):
         return {'status': 'repaired', 'receipt': receipt}
 
 
+def withdraw_retired_revalidation(store, payload, *, apply=False):
+    """Withdraw an open completed-contract revalidation of a finished run whose worktree is already retired."""
+    if not valid_id(store.run_id, 'WR') or store.source_root != store.root:
+        raise WorkflowError('Revalidation withdrawal requires the canonical checkout and the exact --run-id')
+    if apply:
+        if (not isinstance(payload, dict) or set(payload) != {'expected_task_ids', 'expected_state_sha256'}
+                or not isinstance(payload['expected_task_ids'], list)
+                or not isinstance(payload['expected_state_sha256'], str)):
+            raise WorkflowError('Revalidation withdrawal apply requires the previewed expected_task_ids and expected_state_sha256')
+    elif payload:
+        raise WorkflowError('Revalidation withdrawal preview accepts no input')
+    rid = store.run_id
+    receipt_path = _delivery_receipt_path({'id': rid}, '-revalidation-withdrawal')
+
+    def plan(state):
+        registry = state.get('run_registry') or {}
+        run = registry.get('runs', {}).get(rid)
+        if not registry or not run:
+            raise WorkflowError('Select an exact run of the canonical registry')
+        open_ids = open_run_revalidations(state, rid)
+        receipt = store.owned(receipt_path)
+        if receipt.is_symlink():
+            raise WorkflowError('The revalidation withdrawal receipt must be an ordinary file')
+        if receipt.is_file():
+            recorded = json.loads(receipt.read_text())
+            if (recorded.get('run_id') == rid and not open_ids
+                    and (not apply or (payload['expected_task_ids'] == recorded['task_ids']
+                                       and payload['expected_state_sha256'] == recorded['state_sha256']))):
+                return {'status': 'replayed', 'receipt': {key: value for key, value in recorded.items() if key != 'progress'}}
+            raise WorkflowError('The recorded revalidation withdrawal differs from the current run')
+        delivery = run.get('delivery') or {}
+        if run.get('phase') != 'completed' or delivery.get('implementation') != 'completed' or not run.get('finished_at'):
+            raise WorkflowError('Revalidation withdrawal requires a finished run. Use accept-revalidation for an open run')
+        if delivery.get('worktree_cleanup', {}).get('status') != 'removed':
+            hint = (' Run ' + revalidation_close_step(rid, open_ids[0]) + ' instead') if open_ids else ''
+            raise WorkflowError('The run worktree is not retired.' + hint)
+        if not open_ids:
+            raise WorkflowError('The finished run has no open revalidation')
+        other = sorted(tid for tid, entry in state['task_progress'].items()
+                       if entry.get('run_id') == rid and not entry.get('revalidation'))
+        if other:
+            raise WorkflowError('The retired run owns task progress outside a revalidation: ' + ', '.join(other))
+        if (rid in registry.get('claims', {}).values()
+                or any(owner.get('run_id') == rid for owner in registry.get('resources', {}).values())):
+            raise WorkflowError('The retired run still owns a task claim or runtime resource')
+        completed = {row['task_id']: row['id'] for row in store.outcomes() if row['disposition'] == 'completed'}
+        missing = [tid for tid in open_ids if tid not in completed or tid not in run.get('completed_ids', [])]
+        if missing:
+            raise WorkflowError('An open revalidation lacks a completed outcome of the run: ' + ', '.join(missing))
+        withdrawn = []
+        for tid in open_ids:
+            entry = state['task_progress'][tid]
+            retained = entry.get('retained_result_attempt_ids', {})
+            withdrawn.append({
+                'task_id': tid, 'outcome_id': completed[tid],
+                'progress_sha256': digest(dump(entry).encode()),
+                'recorded_check_ids': sorted(cid for cid, slot in entry.get('checks', {}).items()
+                                             if (slot.get('result') or {}).get('attempt_id') not in {None, retained.get(cid)}),
+                'pending_attempt_ids': sorted(pending['attempt_id'] for slot in entry.get('checks', {}).values()
+                                              if (pending := pending_check_attempt(slot))),
+            })
+        return {'run_id': rid, 'task_ids': open_ids, 'withdrawn': withdrawn,
+                'progress': {tid: deepcopy(state['task_progress'][tid]) for tid in open_ids}}
+
+    if not apply:
+        result = plan(store.load())
+        if result.get('status') == 'replayed':
+            return result
+        return {'status': 'preview', **{key: result[key] for key in ('run_id', 'task_ids', 'withdrawn')},
+                'expected_state_sha256': file_hash(store.state)}
+    with store.lock():
+        text = store.text()
+        state = store.load(text)
+        result = plan(state)
+        if result.get('status') == 'replayed':
+            return result
+        if (payload['expected_task_ids'] != result['task_ids']
+                or payload['expected_state_sha256'] != file_hash(store.state)):
+            raise WorkflowError('The revalidation withdrawal differs from the reviewed preview')
+        for tid in result['task_ids']:
+            state['task_progress'].pop(tid)
+        receipt = {'schema': 1, 'run_id': rid, 'withdrawn_at': now(), 'state_sha256': payload['expected_state_sha256'],
+                   **{key: result[key] for key in ('task_ids', 'withdrawn', 'progress')}}
+        store.save(text, state, {receipt_path: dump(receipt)})
+        return {'status': 'withdrawn', 'receipt': {key: value for key, value in receipt.items() if key != 'progress'}}
+
+
 def resume_admission(store, *, expected_initial=None, expected_reservation=None, require_isolation=False):
     caller = store.source_root
     state = store.load()
@@ -12234,7 +12342,8 @@ def prepare_check(store,payload, *, local_runner=None):
     with store.lock():
         text=store.text();state=store.load(text);task,check=get_check(store,state,payload);entry=state['task_progress'].get(task['id'])
         if task.get('status')=='Blocked pending answers':processing_helper().guard_implementation_progress(store,task)
-        if task.get('completed_contract') and not entry:
+        opened = bool(task.get('completed_contract') and not entry)
+        if opened:
             completed = next(item for item in store.outcomes() if item['task_id']==task['id'] and item['disposition']=='completed')
             entry = prepare_completed_revalidation(store,state,execution_run(state['active_run']),task,completed)
         if not entry or entry['stage']=='blocked':raise WorkflowError('Begin implementation before check preparation')
@@ -12292,6 +12401,8 @@ def prepare_check(store,payload, *, local_runner=None):
                 **origin,'host':socket.gethostname(),'process_group':group,'session':session,
                 'process_identity':process,'bound_at':now()}
         response={key:value for key,value in attempt.items() if key!=KEY_INPUTS}
+        if entry.get('revalidation'):
+            response['revalidation']=open_revalidation_step(state,task['id'],opened=opened)
         store.save(text,state);return {**response,'task_id':task['id'],'check_id':check['id'],'assertion':check['assertion']}
 
 LOCAL_CHECK_RUNNER_LANES = {'static', 'unit'}
@@ -13080,6 +13191,19 @@ def deferred_task_criteria(records):
     return result
 
 
+def open_revalidation_step(state, task_id, *, opened=False, due_check_ids=None):
+    """Name the accept-revalidation step that closes an open completed-contract revalidation."""
+    run = state['active_run']
+    finished = run.get('phase') == 'completed'
+    step = {'opened': opened, 'run_id': run['id'], 'task_id': task_id, 'run_finished': finished,
+            'closing_step': 'accept-revalidation', 'command': revalidation_close_step(run['id'], task_id),
+            'guidance': 'Record every due check, then run accept-revalidation with this task_id in the run worktree '
+                        'before cleanup-worktree. Cleanup defers while the revalidation is open.'}
+    if due_check_ids is not None:
+        step['due_check_ids'] = due_check_ids
+    return step
+
+
 def revalidation_guidance():
     return {'next_action':'accept-revalidation',
             'guidance':'Submit accept-revalidation with task_id to accept the current checks. Advance again and supply source_review only if requested for uncovered sources.'}
@@ -13097,6 +13221,7 @@ def record_check(store,payload):
             outcome=next(item for item in store.outcomes() if item['task_id']==tid and item['disposition']=='completed')
             _,due=completed_revalidation_checks(store,state,validation_task(store,tid),outcome)
             if not due:return {**record,**revalidation_guidance()}
+            return {**record,'revalidation':open_revalidation_step(state,tid,due_check_ids=sorted(row['id'] for row in due))}
         return record
 
 
@@ -16548,7 +16673,7 @@ MANIFEST_ROUTING = (
 
 
 def main(argv=None):
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted({'release-run','satisfy-prerequisite','pending-revise','record-external-delivery','run-retarget-preview','run-retarget-apply','run-retarget-read','run-retarget-reconcile-preview','run-retarget-reconcile-apply'}|CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','receipt-read','source-preview','manifest','index','read','select','pending','task-status','group-work','decision-trace','ready-cycle-preview','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','intake-prose-preview','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','verify-build-launch','record-check','reconcile-check','reuse-check','admit','admit-task','extend-cycle','rebaseline-task','prepare-worktree-profile','rebind-initial-profile','repair-finished-run','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','workflow-error-provenance','validation-impact','validation-preflight','runs','export-run','archive-events','restore-events','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=sorted({'release-run','satisfy-prerequisite','pending-revise','record-external-delivery','run-retarget-preview','run-retarget-apply','run-retarget-read','run-retarget-reconcile-preview','run-retarget-reconcile-apply'}|CLARIFICATION_COMMANDS|DECISION_COMMANDS|ORCHESTRATION_COMMANDS|HOOK_COMMANDS|FORCE_PROCESS_READS|BACKLOG_COMMANDS|CURRENT_TARGET_COMMANDS|set(LOCAL_DELIVERY_COMMANDS)|{'partial-delivery-preview','partial-delivery','partial-delivery-checks','partial-finish-preview','partial-finish','refresh','receipt-read','source-preview','manifest','index','read','select','pending','task-status','group-work','decision-trace','ready-cycle-preview','group-selection','recent-batches','director-dispatch-read','director-dispatch','task-grouping-preview','task-grouping-apply','intake','capture-error','process','start','next','advance','checkpoint','complete','intake-prose-preview','completion-prose-preview','controller-review','merge-reviewed','cleanup-worktree','finish','audit','prune','history','cycle','capture-foundation','begin','implemented','prepare-check','run-check','verify-build-launch','record-check','reconcile-check','reuse-check','admit','admit-task','extend-cycle','rebaseline-task','prepare-worktree-profile','rebind-initial-profile','repair-finished-run','withdraw-retired-revalidation','resume-task','accept-revalidation','focus-maintenance','workspace-setup','recover-locator','recover-workspace','resource','worker-handoff','environment','workflow-error-provenance','validation-impact','validation-preflight','runs','export-run','archive-events','restore-events','replay-events'}));parser.add_argument('root',type=Path);parser.add_argument('--id');parser.add_argument('--names',nargs='*');parser.add_argument('--input',type=Path);parser.add_argument('--mode',choices=['next','all'],default='next');parser.add_argument('--component');parser.add_argument('--apply',action='store_true');parser.add_argument('--expected-source-hash');parser.add_argument('--run-id')
     parser.add_argument('--catalog-only',action='store_true',help='Refresh only the installed catalog in an existing target manifest.')
     parser.add_argument('--preflight', action='store_true', help='Preview the exact Processing proposal without writing state.')
     parser.add_argument('--proposal-sha256', help='Apply only the Processing proposal with this reviewed digest.')
@@ -16851,6 +16976,10 @@ def dispatch_command(args):
             if args.id or args.names is not None or args.standalone or args.direct_project:
                 raise WorkflowError('Finished run repair accepts only the exact run ID and the reviewed preview values')
             result=repair_finished_run(store,payload,apply=args.apply)
+        elif cmd=='withdraw-retired-revalidation':
+            if args.id or args.names is not None or args.standalone or args.direct_project:
+                raise WorkflowError('Revalidation withdrawal accepts only the exact run ID and the reviewed preview values')
+            result=withdraw_retired_revalidation(store,payload,apply=args.apply)
         elif cmd=='focus-maintenance':result=focus_maintenance(store,payload)
         elif cmd=='resume-task':result=resume_task(store,payload)
         elif cmd=='rebaseline-task':result=rebaseline_task(store,payload)

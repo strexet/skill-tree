@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "297ebaa272522459f0b3a499aaddf82ec64f95ea992cbe6cfdb8217e6f1ff14a",
+  "identity": "77009a4dcaaf5f1b1ef0ede894f5ee22a69f4fb4071b9449c93a6ca4a4dfdb22",
   "operation": "skill-tree-pr-review-cycle",
   "operations": {
     "skill-tree-2d": {
@@ -3848,9 +3848,9 @@
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
     "references/pr-review-cycle.md": "070bf80d239d95bdd803ebb3c0b40d47e4b64d298f34aac817d8d0eb13c4e978",
     "references/project-profile.md": "5b29dedff8f18dc0b5595f4128adda9983d74656700d20dad408cc6dc441384f",
-    "references/run-workspaces.md": "1928872b88b976853333d808c171dd02df17dd531800cc1d4302daeda5502b94",
+    "references/run-workspaces.md": "12a4d3b917f694807322a5163d5f350396c0a5c2c26ed2e570229e5c9b9fd608",
     "references/validation-policy.md": "8173c30c9f5b31d357ab3bdee650441d73e22437f320885beb6f0a56ee205394",
-    "references/workflow-metadata.md": "ee920470b26480ea380199a9cbbb69289a2959106854b0a89a1d0df019d065ba",
+    "references/workflow-metadata.md": "6e0f93557978d66d044b0606076c535c6cc36cdb6c572e3585ec580bce50f353",
     "references/workflow-observations.md": "4b81994974fff3ca8dfab419e082226791afc4fa63f95a91680e41457374e114",
     "scripts/api-contract-locks.js": "eaac3e411ab7ddea36cedb4c48f0a0d0c5e737509466f0f86587df51a34fe594",
     "scripts/branch-categories.json": "dc07a69f597a4015a82a1abe2e27fcc4e414f9690f3b23a115ff626e7dc0bf01",
@@ -3875,7 +3875,7 @@
     "scripts/validate-document-rules.py": "a0013d69b2908ffbe7e8187285105fd1ddb2acccb234925edb893e87b1512472",
     "scripts/workflow-focus.py": "ddbc5bb3d73c0043e7a0ca3712a57261b2204543db15ec23c889cba0c1100385",
     "scripts/workflow-review.py": "e3415e8bb85a4f07952b1a375551fa6286caf6b89a9c9adbc328f6a8fe2291b5",
-    "scripts/workflow-state.py": "278bd053d722f8bc2136667740b65be2adad0210d39493bbe165f8f787a823cc",
+    "scripts/workflow-state.py": "48e688a7f46c915283335563e9afa12917147d690a96e52353db8342d0ab5474",
     "scripts/workflow-usage.py": "178895c5a9fb08d2f8bca006dce5c857c416acaf7a9906771dc3f2fca5224611"
   },
   "packages": {},
