@@ -4366,8 +4366,10 @@ def advance(store):
         result=next_task(store);text=store.text();state=store.load(text);run=state['active_run']
         run=execution_run(run)
         run['admitted_groups']=admitted_groups(parse(text),run)
-        finished_retarget=run.get('phase')=='completed' and bool(workspaces.current_retarget_receipt(run))
-        if not finished_retarget:
+        # Revalidating a finished run keeps its completed phase and immutable finish receipt.
+        finished=run.get('phase')=='completed' and (bool(workspaces.current_retarget_receipt(run))
+                  or bool(run.get('finished_at')) and run.get('delivery',{}).get('implementation')=='completed')
+        if not finished:
             run['phase']=result['phase'];run['current_task_id']=result.get('task_id');run['root_task_id']=result.get('root_task_id',run['root_task_id'])
             if not result.get('profile_handoff'):
                 run['next_action']=result.get('next_action',result['phase'])
@@ -8154,6 +8156,12 @@ def verify_group_manifest(root):
 def finish(store,payload=None):
     inspected = store.load().get('active_run')
     require_retarget_reconciliation(store,inspected)
+    if (inspected and store.run_id == inspected['id'] and inspected.get('phase') == 'completed'
+            and inspected.get('delivery', {}).get('status') == 'merged'
+            and inspected['delivery'].get('implementation') == 'completed'
+            and workspaces.delivery_finished(inspected)):
+        # A merged publication already finished the run. Later revalidation never reopens it.
+        return inspected
     if (inspected and len(inspected.get('snapshot', [])) > 1 and inspected.get('completed_ids')
             and inspected.get('delivery', {}).get('implementation') not in ('completed', 'withdrawn')):
         verify_group_manifest(store.source_root)
@@ -9536,7 +9544,7 @@ def finished_run_repair_plan(registry, rid, events):
     finished = events[finish]['checkpoint_after']
     if run['phase'] == 'dependencies' and run.get('processing_results') != finished.get('processing_results'):
         return detached_processing_plan(registry, run, events[finish:])
-    contaminating, detached = [], []
+    contaminating, detached, reopening = [], [], []
     for event in events[finish+1:]:
         before, after = event['checkpoint_before'], event['checkpoint_after']
         if after is None:
@@ -9546,6 +9554,9 @@ def finished_run_repair_plan(registry, rid, events):
                 and focus_before.get('pending_ids') == focus_after.get('pending_ids')):
             continue
         sequence = str(event['sequence'])
+        if revalidation_reopening(finished, event, reopened=bool(reopening)):
+            reopening.append(event)
+            continue
         appended = after['pending_ids'][len(before['pending_ids']):]
         unchanged = {key for key in {*before, *after} - {'phase', 'pending_ids', 'maintenance'}
                      if before.get(key) != after.get(key)}
@@ -9573,11 +9584,35 @@ def finished_run_repair_plan(registry, rid, events):
             raise WorkflowError('The finished run '+key+' changed after finish; inspect the processing drift')
     restored = {'phase': contaminating[0]['checkpoint_before']['phase'] if contaminating else run['phase'],
                 'pending_ids': list(finished['pending_ids'])}
+    if reopening:
+        # The checkpoint just before the first reopening is the last finished state.
+        restored.update({key: reopening[0]['checkpoint_before'].get(key) for key in REOPENED_RUN_FIELDS})
     if 'pending_ids' in (finished.get('maintenance') or {}):
         restored['maintenance_pending_ids'] = list((finished.get('maintenance') or {}).get('pending_ids', []))
     return {'run_id': rid, 'finish_event_id': events[finish]['id'],
             'contaminating_event_ids': [event['id'] for event in contaminating], 'detach_ids': detached,
+            **({'reopening_event_ids': [event['id'] for event in reopening]} if reopening else {}),
             'current': {'phase': run['phase'], 'pending_ids': list(run['pending_ids'])}, 'restored': restored}
+
+
+REOPENED_RUN_FIELDS = ('phase', 'current_task_id', 'root_task_id', 'next_action')
+REVALIDATION_PHASES = {'validate', 'deferred-processing'}
+
+
+def revalidation_reopening(finished, event, *, reopened):
+    """Recognize an advance that moved a finished run into completed-contract revalidation."""
+    before, after = event['checkpoint_before'], event['checkpoint_after']
+    changed = {key for key in {*before, *after} if before.get(key) != after.get(key)}
+    allowed = (before['phase'] == 'completed' and not reopened
+               or reopened and before['phase'] in REVALIDATION_PHASES)
+    progress = event.get('progress_changes') or []
+    return (allowed and after['phase'] in REVALIDATION_PHASES
+            and changed <= set(REOPENED_RUN_FIELDS) | {'admitted_groups'}
+            and after.get('admitted_groups', before.get('admitted_groups')) == finished.get('admitted_groups')
+            and not event.get('outcomes') and not event.get('changes')
+            and all(change.get('task_id') in finished.get('completed_ids', [])
+                    and (change.get('after') is None or (change['after'] or {}).get('revalidation') is True)
+                    for change in progress))
 
 
 def run_event_history(store, rid):
@@ -9624,6 +9659,9 @@ def repair_finished_run(store, payload, *, apply=False):
             raise WorkflowError('Select an exact run of the canonical registry')
         events = run_event_history(store, rid)
         result = finished_run_repair_plan(registry, rid, events)
+        if result.get('reopening_event_ids') and any(entry.get('run_id') == rid
+                                                 for entry in state.get('task_progress', {}).values()):
+            raise WorkflowError('Accept or reconcile the pending revalidation before restoring the finished run')
         if 'detached_processing' in result:
             relative = _delivery_receipt_path(run)
             archive = store.owned(relative)
@@ -9651,7 +9689,7 @@ def repair_finished_run(store, payload, *, apply=False):
         result = plan(state)
         if result.get('status') == 'replayed':
             return result
-        if not result['detach_ids']:
+        if not result['detach_ids'] and not result.get('reopening_event_ids'):
             raise WorkflowError('The finished run has no post-finish intake to detach')
         if (payload['expected_detach_ids'] != result['detach_ids']
                 or payload['expected_state_sha256'] != file_hash(store.state)):
@@ -9662,13 +9700,15 @@ def repair_finished_run(store, payload, *, apply=False):
         restored = result['restored']
         run['phase'] = restored['phase']
         run['pending_ids'] = list(restored['pending_ids'])
+        run.update({key: restored[key] for key in REOPENED_RUN_FIELDS if key in restored})
         if 'detached_processing' in result:
             run.update(restored)
         if 'maintenance_pending_ids' in restored:
             run['maintenance']['pending_ids'] = list(restored['maintenance_pending_ids'])
         validate_run(run)
         receipt = {'schema': 1, 'run_id': rid, 'repaired_at': now(), 'state_sha256': payload['expected_state_sha256'],
-                   **{key: result[key] for key in ('finish_event_id', 'contaminating_event_ids', 'detach_ids', 'restored')}}
+                   **{key: result[key] for key in ('finish_event_id', 'contaminating_event_ids', 'detach_ids',
+                                                   'reopening_event_ids', 'restored') if key in result}}
         if 'detached_processing' in result:
             receipt['detached_processing'] = result['detached_processing']
         store.save(text, state, {receipt_path: dump(receipt)})
@@ -11205,6 +11245,38 @@ def source_review_claims(tid,sources,results):
               for item in results}
     return {'task_id':tid,'sources':sources,'checks_sha256':digest(dump(receipts).encode())}
 
+def merged_delivery_sources(store,state,record):
+    """Return current source fingerprints when the owning run's merged delivery is the source of record.
+
+    The merged publication passed its own review and merge gate. The checkout must contain the merge commit and
+    keep every recorded source, check source and recipe input exactly as delivered."""
+    rid=record.get('run_id')
+    registry=state.get('run_registry') or {}
+    owner=registry.get('runs',{}).get(rid) or registry.get('archived_runs',{}).get(rid)
+    if not owner or record['task_id'] not in owner.get('completed_ids',[]):
+        return None
+    delivery=owner.get('delivery') or {}
+    merge=delivery.get('merge_commit') or (delivery.get('reviewed_merge') or {}).get('commit')
+    if (delivery.get('status')!='merged' or delivery.get('implementation')!='completed'
+            or delivery.get('order_completed') is not True or not workspaces.delivery_finished(owner)
+            or not isinstance(merge,str) or not re.fullmatch(r'[a-f0-9]{40}(?:[a-f0-9]{24})?',merge)):
+        return None
+    paths=set(record.get('source_fingerprints') or {})
+    try:
+        for check in record.get('validation_plan') or []:
+            paths.update(check['sources'])
+            paths.update(recipe_for(store,check)[0].get('input_paths',[]))
+        root=store.source_root
+        if not paths or workspaces.local_git(root,'merge-base','--is-ancestor',merge,'HEAD',accepted=(0,1,128)).returncode:
+            return None
+        if workspaces.local_git_paths(root,'diff','--name-only','--no-renames','-z',merge,'--',*sorted(paths)):
+            return None
+        current=fingerprints(store,sorted(paths))
+    except (WorkflowError,workspaces.RunError,OSError,KeyError,TypeError):
+        return None
+    return None if None in current.values() else current
+
+
 def completed_source_gap(store,state,record,*,report_unavailable=False,historical=False):
     """Return the next validation requirement for a completed contract."""
     tid=record['task_id']
@@ -11212,6 +11284,8 @@ def completed_source_gap(store,state,record,*,report_unavailable=False,historica
     gap={'task_id':tid}
     if state['task_progress'].get(tid,{}).get('revalidation'):
         return {**gap,'pending_revalidation':True}
+    if run.get('id')!=record.get('run_id') and merged_delivery_sources(store,state,record):
+        return None
     expected=record.get('source_fingerprints',{})
     if not expected:raise WorkflowError('Completed dependency lacks source fingerprints; explicit source integration review is required: '+tid)
     current=fingerprints(store,list(expected))
