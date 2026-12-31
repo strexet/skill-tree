@@ -2,6 +2,7 @@
 
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
+const { installationTimeouts, runFixture } = require('./fixture-process.js');
 const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -30,9 +31,8 @@ const PYTHON = 'python3';
 const MARKER = 'Changes staged locally; retain the unrelated fixture work.';
 
 function spawn(command, args, options = {}) {
-  const processResult = spawnSync(command, args, { encoding: 'utf8', timeout: 45000, ...options });
-  assert.ifError(processResult.error);
-  return processResult;
+  const timeout = args[0] === CLI ? installationTimeouts.cli : 45000;
+  return runFixture(command, args, { encoding: 'utf8', timeout, ...options });
 }
 
 function pass(result) {
@@ -244,7 +244,7 @@ test('an owned upgrade preserves plugin bytes, queue and the stopped schema-3 ru
     branch: 'test/director-install-fixture', worktree,
   }, ['--id', task]);
   const [program, ...options] = launched.profile_handoff.argv;
-  const admitted = JSON.parse(pass(spawn(program, options)));
+  const admitted = JSON.parse(pass(spawn(program, options, { timeout: installationTimeouts.profileHandoff })));
   assert.equal(admitted.status, 'admitted');
   assert.equal(admitted.run_id, launched.id);
   const beforeRunning = read(project, STATE);
@@ -345,7 +345,7 @@ test('guided bootstrap applies only the reviewed projects and resumes a partial 
     branch: 'test/retained-bootstrap-fixture', worktree: path.join(directory, 'active-worktree'),
   }, ['--id', task]);
   const [program, ...options] = run.profile_handoff.argv;
-  const admitted = JSON.parse(pass(spawn(program, options)));
+  const admitted = JSON.parse(pass(spawn(program, options, { timeout: installationTimeouts.profileHandoff })));
   assert.equal(admitted.status, 'admitted');
   assert.equal(admitted.run_id, run.id);
   core(existing, 'checkpoint', { phase: 'blocked', stop_reason: 'Fixture waiting for the owner.' }, ['--run-id', run.id]);

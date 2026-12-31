@@ -9186,10 +9186,12 @@ try {
     environment = workspaces.local_git_environment()
     for name in ('NODE_OPTIONS', 'NODE_PATH'):
         environment.pop(name, None)
+    # Initial setup copies the complete bundle. Verification and refresh keep the shorter bound.
+    timeout = 120 if mode == 'install' and not (preflight or compatible) else 40
     try:
         process = subprocess.run(['node', '-e', program, str(module), str(store.root), mode,
                                   'preflight' if preflight else 'compatible' if compatible else 'initial'],
-                                 input=dump(request), capture_output=True, text=True, timeout=40,
+                                 input=dump(request), capture_output=True, text=True, timeout=timeout,
                                  env=environment)
     except (OSError, subprocess.TimeoutExpired) as error:
         if isinstance(error, subprocess.TimeoutExpired) and not compatible and not preflight:

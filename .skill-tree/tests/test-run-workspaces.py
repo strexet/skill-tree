@@ -341,8 +341,9 @@ const lifecycle=require(path.join(core,'lib/plugin-lifecycle.js'));
                 modes.append(argv[-2])
                 if argv[-2] == 'install':
                     self.assertEqual(result.returncode, 0, result.stderr)
-                    self.assertEqual(kwargs['timeout'], 40)
+                    self.assertEqual(kwargs['timeout'], 120)
                     raise subprocess.TimeoutExpired(argv, kwargs['timeout'])
+                self.assertEqual(kwargs['timeout'], 40)
                 self.assertTrue(json.loads(kwargs['input'])['require_isolation'])
             return result
 

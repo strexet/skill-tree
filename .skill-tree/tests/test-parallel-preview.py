@@ -157,10 +157,13 @@ class ParallelReadyPreviewTests(unittest.TestCase):
         generated = '.skill-tree/skills/general/sample/scripts/sample.py'
         self.write_json(preview.RESOURCE_MAP, {'sample': {'scripts': {'sample.py': 'common/scripts/sample.py'}}})
         self.write_json('.skill-tree/config/repository.json', {'schema': 1, 'role': 'source', 'recipes': {
-            'fixture-browser': {'lane': 'browser', 'argv': ['fixture-browser'], 'input_paths': ['prior.config']},
+            'runtime-reader': {'lane': 'static', 'argv': ['read', '--file=source-proof.json'],
+                               'runtime_inputs': {'paths': [scope], 'git': 'unused'}, 'input_paths': []},
+            'fixture-browser': {'lane': 'browser', 'argv': ['fixture-browser', '--file=runtime.txt'],
+                                'runtime_inputs': {'paths': [], 'git': 'unused'}, 'input_paths': ['prior.config']},
         }})
         self.write_json('.skill-tree/worktree-profile.json', {'schema': 1, 'exclusive_resources': ['browser:fixture']})
-        for relative in (scope, generated, 'shared-read.py', 'source-proof.json', 'prior.config', 'later.config'):
+        for relative in (scope, generated, 'shared-read.py', 'source-proof.json', 'session.json', 'runtime.txt', 'prior.config', 'later.config'):
             path = self.root / relative
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text('Fixture source baseline.\n')
@@ -169,6 +172,7 @@ class ParallelReadyPreviewTests(unittest.TestCase):
         git(self.root, 'init', '-b', 'main')
         git(self.root, 'config', 'user.name', 'Review scope fixture')
         git(self.root, 'config', 'user.email', 'fixture@example.invalid')
+        git(self.root, 'config', '--local', 'commit.gpgSign', 'false')
         git(self.root, 'add', '.')
         git(self.root, 'commit', '-m', 'Isolated review scope baseline')
         self.store = workflow.Store(self.root, allow_unselected=True)
@@ -176,10 +180,14 @@ class ParallelReadyPreviewTests(unittest.TestCase):
         finished = self.task('Accepted source', 200, [scope, 'only-declared.py'], reads=['shared-read.py'],
                              recipe='fixture-browser')
         independent = self.task('Independent Ready work', 190, ['independent.py'], reads=['unrelated-read.py'])
+        reader = self.task('Reads reviewed files at runtime', 185, ['reader.py'],
+                           reads=['unrelated-read.py'], recipe='runtime-reader')
         writing = self.task('Writes completed source', 180, [scope], reads=['unrelated-read.py'])
         reading = self.task('Writes accepted check input', 170, ['shared-read.py'], reads=['unrelated-read.py'])
         generated_write = self.task('Writes reviewed package output', 160, [generated], reads=['unrelated-read.py'])
         recorded_write = self.task('Writes committed evidence', 150, ['source-proof.json'], reads=['unrelated-read.py'])
+        runtime_write = self.task('Writes runner input', 147, ['runtime.txt'], reads=['unrelated-read.py'])
+        identity_write = self.task('Writes session identity', 145, ['session.json'], reads=['unrelated-read.py'])
         declared_write = self.task('Writes declared scope', 140, ['only-declared.py'], reads=['unrelated-read.py'])
         recipe_write = self.task('Writes accepted recipe input', 135, ['prior.config'], reads=['unrelated-read.py'])
         dependent = self.task('Needs completed source integration', 130, ['dependency.py'], reads=['unrelated-read.py'],
@@ -200,7 +208,7 @@ class ParallelReadyPreviewTests(unittest.TestCase):
                    'profile_id': 'fixture-browser', 'deadline_utc': (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat(),
                    'cleanup_seconds': 30, 'tool_identity': {'fixture': 'browser'}, 'session_identity': 'test-session',
                    'fixture_identity': 'preview-fixture', 'build_identity': 'preview-build',
-                   'identity_evidence': ['source-proof.json']}
+                   'identity_evidence': ['session.json']}
         attempt = workflow.prepare_check(run_store, {'task_id': finished, 'check_id': 'scoped-fixture', 'execution': session})
         workflow.record_check(run_store, {'task_id': finished, 'check_id': 'scoped-fixture',
             'attempt_id': attempt['attempt_id'], 'result': 'pass', 'classification': 'executed-control',
@@ -231,7 +239,8 @@ class ParallelReadyPreviewTests(unittest.TestCase):
             reasons = {item['id']: item['reasons'] for item in result['deferred']}
             for candidate, relevant in ((writing, scope), (reading, 'shared-read.py'), (generated_write, generated),
                                         (recorded_write, 'source-proof.json'), (declared_write, 'only-declared.py'),
-                                        (recipe_write, 'prior.config')):
+                                        (recipe_write, 'prior.config'), (identity_write, 'session.json'),
+                                        (runtime_write, 'runtime.txt')):
                 self.assertTrue(any(relevant in row.get('paths', []) and row.get('task_id')==finished
                                     for row in reasons[candidate]), reasons[candidate])
             self.assertTrue(any(row['kind']=='active-resource-claim' and row['resource']=='browser:fixture'
@@ -252,6 +261,23 @@ class ParallelReadyPreviewTests(unittest.TestCase):
         self.assertIn(runtime, released['selected_ids'])
         self.assertNotIn(writing, released['selected_ids'])
         self.assertNotIn(recipe_write, released['selected_ids'])
+        # A stale browser check keeps its provenance and still protects runtime-only readers.
+        reviewed = worktree / scope
+        saved = reviewed.read_bytes()
+        try:
+            reviewed.write_bytes(saved + b'changed')
+            stale = selection()
+            self.assertIn(independent, stale['selected_ids'])
+            with self.subTest(provenance='browser'):
+                self.assertEqual([r['basis'] for row in stale['deferred'] if row['id'] == writing
+                                  for r in row['reasons'] if r['kind'] == 'review-validation-stale'], ['completion'])
+            with self.subTest(reader='runtime'):
+                self.assertNotIn(reader, stale['selected_ids'])
+                reasons = next(row['reasons'] for row in stale['deferred'] if row['id'] == reader)
+                self.assertEqual({r['paths'][0] for r in reasons if r['kind'] == 'input-write-overlap'
+                                  and r['task_id'] == finished}, {scope, 'source-proof.json'})
+        finally:
+            reviewed.write_bytes(saved)
         policies = [root / '.skill-tree/worktree-profile.json' for root in (self.root, worktree)]
         policy_bytes = [path.read_bytes() for path in policies]
         try:
@@ -268,16 +294,21 @@ class ParallelReadyPreviewTests(unittest.TestCase):
         config_bytes = config.read_bytes()
         changed_recipe = json.loads(config_bytes)
         changed_recipe['recipes']['fixture-browser']['input_paths'] = ['later.config']
+        queue_config = self.root / '.skill-tree/config/repository.json'
+        saved_queue = queue_config.read_bytes()
         config.write_text(json.dumps(changed_recipe))
+        queue_config.write_bytes(config.read_bytes())
         try:
             changed_scope = selection()
             self.assertNotIn(recipe_write, changed_scope['selected_ids'])
-            self.assertTrue(any(row['kind']=='review-scope-unverified'
-                                and 'do not match completed validation' in row['detail']
+            self.assertNotIn(independent, changed_scope['selected_ids'])
+            self.assertTrue(any(row['kind']=='review-scope-unverified' and row['run_id']==run['id']
+                                and row['clear']==preview.REVIEW_HOLD_CLEAR
                                 for item in changed_scope['deferred'] if item['id']==recipe_write
                                 for row in item['reasons']))
         finally:
             config.write_bytes(config_bytes)
+            queue_config.write_bytes(saved_queue)
 
         events = neutral.owned('.skill-tree/history/run-events/' + run['id'].lower())
         event = next(path for path in events.glob('e-*.json')
@@ -287,7 +318,7 @@ class ParallelReadyPreviewTests(unittest.TestCase):
         commit = outcome['task_git_commit']['commit']
         base = outcome['task_git_commit']['parent']
         recipe_input = worktree / 'prior.config'
-        identity_artifact = worktree / 'source-proof.json'
+        identity_artifact = worktree / 'session.json'
         input_bytes = recipe_input.read_bytes()
         artifact_bytes = identity_artifact.read_bytes()
         original_compare = preview.conflicts
@@ -329,6 +360,7 @@ class ParallelReadyPreviewTests(unittest.TestCase):
             invalid = selection()
             self.assertNotIn(independent, invalid['selected_ids'])
             self.assertTrue(any(row['task_id']==finished and row['kind']=='review-scope-unverified'
+                                and row['run_id']==run['id'] and row['clear']==preview.REVIEW_HOLD_CLEAR
                                 for row in next(item for item in invalid['deferred']
                                                 if item['id']==independent)['reasons']))
         finally:
@@ -344,6 +376,258 @@ class ParallelReadyPreviewTests(unittest.TestCase):
         self.assertEqual(merged['delivery']['status'], 'merged')
         retired = preview.preview(neutral, 1, [writing])
         self.assertEqual(retired['selected_ids'], [writing])
+
+    def test_review_prerequisites_preserve_transitive_inputs_despite_queue_drift(self):
+        first, second = workflow.identity('T'), workflow.identity('T')
+        completed = {first: {'task_id': first, 'source_fingerprints': {'missing.py': 'a'*64}},
+                     second: {'task_id': second, 'depends_on': [first],
+                              'source_fingerprints': {'changed.py': 'b'*64}}}
+        (self.root / 'changed.py').write_text('different')
+        self.assertEqual(preview.review_prerequisites(self.store, {}, completed, [second]),
+                         ['changed.py', 'missing.py'])
+        self.assertTrue(preview.depends_on([second], first, completed))
+        del completed[first]['source_fingerprints']
+        with self.assertRaisesRegex(ValueError, 'prerequisite fingerprints'):
+            preview.review_prerequisites(self.store, {}, completed, [second])
+
+    def test_stale_review_protects_local_executable_and_runner_result(self):
+        recipe = {'lane': 'static', 'argv': ['./tools/check'], 'input_paths': []}
+        self.write_json('.skill-tree/config/repository.json', {'schema': 1, 'role': 'source',
+                                                               'recipes': {'local': recipe}})
+        tid = self.task('Check local source', 1, ['output'], reads=['source.py'], recipe='local')
+        task, = workflow.parse(self.store.text())
+        source = self.root / 'source.py'
+        source.write_text('before')
+        executable = self.root / 'tools/check'
+        executable.parent.mkdir()
+        executable.write_text('#!/bin/sh\nexit 0\n')
+        executable.chmod(0o755)
+        check, = workflow.check_specs(task)
+        state = {'task_progress': {}}
+        snapshot = workflow.check_snapshot(self.store, task, check, state)
+        attempt = workflow.identity('C')
+        launch = workflow.local_check_receipt_observation(
+            self.root, workflow.local_check_executable_inputs(self.store, recipe['argv']))
+        relative = '.skill-tree/history/check-runner-results/' + attempt.lower() + '.json'
+        receipt = self.write_json(relative, {'schema': 1, 'kind': 'local-check-runner-result',
+                                             'receipt_launch': launch})
+        self.write_json('evidence.json', {})
+        result = {**snapshot, 'result': 'pass', 'attempt_id': attempt,
+                  'evidence': [workflow.evidence_pointer(self.store, 'evidence.json', required=True)],
+                  'runner_result': {'path': relative, 'sha256': workflow.file_hash(receipt)},
+                  'runner_launch_sha256': workflow.local_check_receipt_stamp(launch)}
+        outcome = {'task_id': tid, 'validation_plan': [check], 'source_fingerprints': snapshot['sources'],
+                   'check_results': [{'check': check, 'result': result}]}
+        source.write_text('after')
+        proof = preview.review_validation(self.store, state, {}, task, outcome)
+        self.assertTrue(proof['stale'])
+        self.assertTrue({'tools/check', relative} <= proof['inputs'])
+        executable.write_text('#!/bin/sh\nexit 1\n')
+        with self.assertRaises(workflow.LocalCheckRunnerDrift):
+            preview.review_validation(self.store, state, {}, task, outcome)
+
+    def test_empty_revalidation_cannot_fall_back_to_completion(self):
+        tid = workflow.identity('T')
+        outcome = {'check_results': [{'check': {'id': 'test'}}], 'validation_plan': [{'id': 'test'}]}
+        with self.assertRaisesRegex(ValueError, 'exact validation results'):
+            preview.review_validation(None, {'task_progress': {}}, {'revalidated_checks': {tid: []}},
+                                      {'id': tid}, outcome)
+
+    def test_owner_revalidation_requires_current_checks_and_uncovered_source_review(self):
+        delivery = runpy.run_path(str(CORE / 'tests/test-local-delivery.py'))
+        case = delivery['LocalDeliveryTests']()
+        self.addCleanup(case.doCleanups)
+        case.setUp()
+        wf = delivery['wf']
+        run = case.start_reviewed_controller('next')
+        config = case.source / '.skill-tree/config/repository.json'
+        data = json.loads(config.read_text())
+        data['recipes'] = {'static-inspection': {'lane': 'static', 'input_paths': [],
+                                                 'runtime_inputs': {'paths': [], 'git': 'unused'}}}
+        config.write_text(json.dumps(data))
+        case.accept_scoped_source(case.tid, relative='output.txt')
+        independent = case.task('Separate work', touch='other.py')
+        shared = case.task('Changes check source', touch='source.py')
+        output = case.task('Changes reviewed output', touch='output.txt')
+        proof = case.task('Changes the source review', touch='source-review.json')
+        evidence = case.task('Changes the check report', touch='report.json')
+        neutral = workflow.Store(case.root, allow_unselected=True, neutral=True)
+        ledger = neutral.owned(workflow.OUTCOME_LEDGER)
+        original = ledger.read_bytes()
+
+        def held():
+            result = preview.preview(neutral, 3)
+            self.assertEqual(result['selected_ids'], [])
+            self.assertTrue(all(any(reason['kind'] == 'review-scope-unverified'
+                                    and reason['run_id'] == run['id'] for reason in row['reasons'])
+                                for row in result['deferred']))
+
+        source = case.source / 'source.py'
+        original_source = source.read_bytes()
+        source.write_text('value = 2\n')
+        case.git(case.source, 'commit', '-am', 'Fix the source during review')
+        # Pure source drift still has a proven recipe and a bounded scope.
+        self.assertEqual(set(preview.preview(neutral, 6)['selected_ids']), {independent, proof})
+        self.assertTrue(wf.advance(case.selected)['completed_contract'])
+        request = {'task_id': case.tid, 'check_id': 'behavior'}
+        attempt = wf.prepare_check(case.selected, request)
+        wf.record_check(case.selected, {**request, 'attempt_id': attempt['attempt_id'], 'result': 'pass',
+            'classification': 'executed-control', 'actual_lane': 'static',
+            'environment_identity': attempt['environment_identity'], 'evidence': ['report.json'],
+            'assertions': [{'assertion': 'Preserve scoped source behavior.', 'result': 'pass'}],
+            'cleanup': 'This fixture has no running processes.'})
+        held()  # A passing attempt alone is not an accepted revalidation.
+        claims = wf.accept_revalidation(case.selected, {'task_id': case.tid})['source_review']
+        held()
+        report = case.source / 'source-review.json'
+        report.write_text(wf.dump(claims))
+        wf.accept_revalidation(case.selected, {'task_id': case.tid, 'source_review': {
+            'sources': claims['sources'], 'evidence': {'path': report.name, 'sha256': wf.file_hash(report)}}})
+        state = neutral.state.read_bytes()
+        result = preview.preview(neutral, 3)
+        self.assertEqual(result['selected_ids'], [independent])
+        self.assertEqual(neutral.state.read_bytes(), state)
+        self.assertEqual(ledger.read_bytes(), original)
+        for task_id in (shared, output):
+            reasons = next(row['reasons'] for row in result['deferred'] if row['id'] == task_id)
+            self.assertTrue(any(r['kind'] == 'write-overlap' and r['run_id'] == run['id'] for r in reasons))
+        for task_id in (proof, evidence):
+            reasons = next(row['reasons'] for row in result['deferred'] if row['id'] == task_id)
+            self.assertTrue(any(r['kind'] == 'write-input-overlap' and r['run_id'] == run['id'] for r in reasons))
+        for path in (source, case.source / 'output.txt', report, case.source / 'report.json'):
+            with self.subTest(stale=path.name):
+                saved = path.read_bytes()
+                path.write_bytes(saved + b'changed')
+                try:
+                    if path in (source, case.source / 'output.txt'):
+                        stale = preview.preview(neutral, 6)
+                        self.assertEqual(stale['selected_ids'], [independent])
+                        self.assertIn('review-validation-stale', stale['parallel']['holds'])
+                    else:
+                        held()
+                finally:
+                    path.write_bytes(saved)
+
+        # Reverting to the completion bytes must not revive the superseded receipt.
+        accepted_source = source.read_bytes()
+        source.write_bytes(original_source)
+        try:
+            reverted = preview.preview(neutral, 6)
+            self.assertEqual(reverted['selected_ids'], [independent])
+            self.assertTrue(any(r.get('basis') == 'revalidation' for row in reverted['deferred']
+                                for r in row['reasons'] if r['kind'] == 'review-validation-stale'))
+        finally:
+            source.write_bytes(accepted_source)
+
+        compare = preview.conflicts
+
+        def drift(*args):
+            report.write_text('{}')
+            return compare(*args)
+        with patch.object(preview, 'conflicts', side_effect=drift):
+            with self.assertRaisesRegex(ValueError, 'review validation inputs changed'):
+                preview.preview(neutral, 3)
+
+    def test_review_commits_after_completion_use_accepted_revalidation(self):
+        delivery = runpy.run_path(str(Path(__file__).with_name('test-local-delivery.py')))
+        fixture = delivery['LocalDeliveryTests']()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        wf = delivery['wf']
+        run = fixture.start_reviewed_controller('next')
+        fixture.accept_scoped_source(fixture.tid)
+        independent = fixture.task('Independent Ready work', touch='independent.py')
+        overlapping = fixture.task('Writes reviewed source', touch='source.py')
+        fixed = fixture.task('Writes a review-fix file', touch='fix.py')
+        upstream = fixture.task('Writes a base-branch file', touch='upstream.py')
+        neutral = workflow.Store(fixture.root, allow_unselected=True, neutral=True)
+
+        def reasons(result, task_id):
+            return next(item['reasons'] for item in result['deferred'] if item['id'] == task_id)
+
+        def stale_holds(result):
+            return [row for item in result['deferred'] for row in item['reasons']
+                    if row['kind'].startswith('review-')]
+
+        current = preview.preview(neutral, 12)
+        self.assertEqual(stale_holds(current), [])
+        self.assertEqual(set(current['selected_ids']), {independent, fixed, upstream})
+        self.assertTrue(any(row['kind'] == 'write-overlap' and row['run_id'] == run['id']
+                            for row in reasons(current, overlapping)))
+
+        # A base merge and a review fix land on the PR after completion.
+        (fixture.launch / 'upstream.py').write_text('base = 1\n')
+        fixture.git(fixture.launch, 'add', 'upstream.py')
+        fixture.git(fixture.launch, 'commit', '-m', 'Advance the base branch')
+        fixture.git(fixture.source, 'merge', '--no-edit', 'release/example')
+        (fixture.source / 'source.py').write_text('value = 2\n')
+        (fixture.source / 'fix.py').write_text('fixed = True\n')
+        fixture.git(fixture.source, 'add', 'source.py', 'fix.py')
+        fixture.git(fixture.source, 'commit', '-m', 'Address review findings')
+
+        # A non-base merge and an uncommitted edit also reserve their own paths.
+        merged = fixture.task('Writes side change', touch='side.py')
+        dirty = fixture.task('Writes pending edit', touch='pending.py')
+        fixture.git(fixture.source, 'switch', '-c', 'side')
+        (fixture.source / 'side.py').write_text('side = 1\n')
+        fixture.git(fixture.source, 'add', 'side.py')
+        fixture.git(fixture.source, 'commit', '-m', 'Side change')
+        fixture.git(fixture.source, 'switch', '-')
+        fixture.git(fixture.source, 'merge', '--no-ff', '--no-edit', 'side')
+        (fixture.source / 'pending.py').write_text('pending = 1\n')
+        held = preview.preview(neutral, 12)
+        for task_id in (merged, dirty):
+            self.assertIn('write-overlap', {r['kind'] for r in reasons(held, task_id)})
+        self.assertEqual(set(held['selected_ids']), {independent, upstream},
+                         'Stale validation holds only tasks that overlap the run scope')
+        for task_id in (overlapping, fixed):
+            stale = [row for row in reasons(held, task_id) if row['kind'] == 'review-validation-stale']
+            self.assertEqual(len(stale), 1, reasons(held, task_id))
+            self.assertEqual({key: stale[0][key] for key in ('task_id', 'run_id', 'basis', 'clear')},
+                             {'task_id': fixture.tid, 'run_id': run['id'], 'basis': 'completion',
+                              'clear': preview.REVIEW_HOLD_CLEAR})
+            self.assertIn('Changed validation inputs', stale[0]['detail'])
+        self.assertNotIn('review-scope-unverified', {row['kind'] for row in stale_holds(held)})
+        self.assertIn('review-validation-stale', held['parallel']['holds'])
+        self.assertIn(run['id'], held['parallel']['holds']['review-validation-stale']['blocker_ids'])
+
+        # In-run revalidation of the new head becomes the validation baseline.
+        handoff = wf.advance(fixture.selected)
+        self.assertEqual(handoff['task_id'], fixture.tid)
+        self.assertTrue(handoff['completed_contract'])
+        request = {'task_id': fixture.tid, 'check_id': 'behavior'}
+        attempt = wf.prepare_check(fixture.selected, request)
+        wf.record_check(fixture.selected, {**request, 'attempt_id': attempt['attempt_id'], 'result': 'pass',
+            'classification': 'executed-control', 'actual_lane': 'static',
+            'environment_identity': attempt['environment_identity'], 'evidence': ['report.json'],
+            'assertions': [{'assertion': 'Preserve scoped source behavior.', 'result': 'pass'}],
+            'cleanup': 'The fixture starts no product process.'})
+        self.assertEqual(wf.accept_revalidation(fixture.selected, {'task_id': fixture.tid})['phase'], 'revalidated')
+
+        revalidated = preview.preview(neutral, 12)
+        self.assertEqual(stale_holds(revalidated), [])
+        self.assertEqual(set(revalidated['selected_ids']), {independent, upstream})
+        for task_id, path in ((overlapping, 'source.py'), (fixed, 'fix.py')):
+            self.assertTrue(any(row['kind'] == 'write-overlap' and row['run_id'] == run['id']
+                                and row['paths'] == [path, path] for row in reasons(revalidated, task_id)),
+                            reasons(revalidated, task_id))
+
+        # A later review commit makes the accepted revalidation stale again.
+        (fixture.source / 'fix.py').write_text('fixed = False\n')
+        (fixture.source / 'source.py').write_text('value = 3\n')
+        fixture.git(fixture.source, 'commit', '-am', 'Address another review finding')
+        again = preview.preview(neutral, 12)
+        self.assertEqual(set(again['selected_ids']), {independent, upstream})
+        self.assertEqual({row['basis'] for row in stale_holds(again)}, {'revalidation'})
+
+        compare = preview.conflicts
+
+        def drift(*args):
+            (fixture.source / 'source.py').write_text('value = 4\n')
+            return compare(*args)
+        with patch.object(preview, 'conflicts', side_effect=drift):
+            with self.assertRaisesRegex(ValueError, 'review validation inputs changed'):
+                preview.preview(neutral, 12)
 
     def test_director_declared_resources_bound_batch_without_losing_other_candidates(self):
         first = self.task('Resource owner', 300, ['first.py'])

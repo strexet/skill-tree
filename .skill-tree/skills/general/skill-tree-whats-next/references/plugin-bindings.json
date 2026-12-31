@@ -10,7 +10,7 @@
     "references/pending-task-intake.md": "27690de0cad782bb71ba1a42d8d4e470cfa5644de545ccda82fc605e2870fd17",
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
     "references/project-profile.md": "5b29dedff8f18dc0b5595f4128adda9983d74656700d20dad408cc6dc441384f",
-    "references/run-workspaces.md": "3ee3986e590f549e562f413a4979bb09f03bb986f4f40037cff676e1bf2fcb4b",
+    "references/run-workspaces.md": "1928872b88b976853333d808c171dd02df17dd531800cc1d4302daeda5502b94",
     "references/validation-policy.md": "8173c30c9f5b31d357ab3bdee650441d73e22437f320885beb6f0a56ee205394",
     "references/whats-next.md": "28f34d267d08fdecf08ccd4d182af4a17e8307c84165010eb65250a2b18921bb",
     "references/workflow-metadata.md": "ee920470b26480ea380199a9cbbb69289a2959106854b0a89a1d0df019d065ba",
@@ -18,11 +18,11 @@
     "scripts/build-candidate.py": "8093cba4559abf10dbf36348a4cbcb292813a17c56ec5f0e6f568c50fde1a1ae",
     "scripts/decision-governance.py": "63d054fc839af072c3ce3b26b8cccc4e6c85ec3515f32cf4056b6f89959f7bff",
     "scripts/decision-orchestration.py": "45020e6a3ad25c02195d910872e5bf3c449fec23c2db0032d8305e67f306c219",
-    "scripts/parallel-preview.py": "4f3d73333938b2d11ec6e25c200fbb33c4d6aa915c1afe2a055258959c1774bd",
+    "scripts/parallel-preview.py": "777c651778bef9d0b516ad381bcc9acf9da451348adfc3683d2ec0ce585f4f27",
     "scripts/run-workspaces.py": "2606687dec08f196a5f45a33a84e69a802624a28e86fdf28e481d763e1d72313",
     "scripts/validate-document-rules.py": "a0013d69b2908ffbe7e8187285105fd1ddb2acccb234925edb893e87b1512472",
     "scripts/whats-next.py": "4c13e2dd796ac5682bd42e555d6d2023c658aaa214bd126f36924b13934232df",
-    "scripts/workflow-state.py": "b0b88d87a474bb09cbde078932ce8e0c455d753fbca87c74bd43b89b8d4b8e81"
+    "scripts/workflow-state.py": "f788e39a6e5c1d74ba5566cec35a1d77f58c48d29554f94d26f8f93b9fd73def"
   },
   "schema": 1
 }

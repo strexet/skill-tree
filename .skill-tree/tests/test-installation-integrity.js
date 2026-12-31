@@ -1,7 +1,7 @@
-const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{runFixture}=require('./fixture-process.js');
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{runFixture,installationTimeouts}=require('./fixture-process.js');
 const cli=path.resolve(__dirname,'../bin/install.js');
 function setup(t){const root=fs.mkdtempSync(path.join(os.tmpdir(),'skill-tree-owned-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));return root;}
-function run(root,extra=[],entry=cli,timeout=15000){return runFixture(process.execPath,[entry,'--target',root,'--only','codex','--flavor','general',...extra],{encoding:'utf8',timeout});}
+function run(root,extra=[],entry=cli,timeout=entry===cli?installationTimeouts.cli:15000){return runFixture(process.execPath,[entry,'--target',root,'--only','codex','--flavor','general',...extra],{encoding:'utf8',timeout});}
 
 const pendingOnly=['--skills','skill-tree-add-pending-task'];
 
@@ -262,7 +262,7 @@ test('owned PR review CommonJS scripts load below ESM across provider layouts', 
  const hosts = [...byLocation.values()];
  const cliArgs = ['--target',root,'--flavor','general','--skills',reviewOperation,
   ...hosts.flatMap(host=>['--only',host])];
- const install = runFixture(process.execPath,[cli,...cliArgs],{encoding:'utf8',timeout:120000});
+ const install = runFixture(process.execPath,[cli,...cliArgs],{encoding:'utf8',timeout:installationTimeouts.providerMatrix});
  assert.equal(install.status,0,install.stdout.slice(-1200)+install.stderr);
  const receipt = JSON.parse(fs.readFileSync(path.join(root,inspectionProfile)));
  for (const location of byLocation.keys()) {
@@ -276,7 +276,7 @@ test('owned PR review CommonJS scripts load below ESM across provider layouts', 
   assert.equal(receipt.destinations[relative].files[commonJsScope],expected);
   assert.equal(manifest.owned_resources[commonJsScope],expected);
  }
- const verify = runFixture(process.execPath,[cli,...cliArgs,'--verify'],{encoding:'utf8',timeout:120000});
+ const verify = runFixture(process.execPath,[cli,...cliArgs,'--verify'],{encoding:'utf8',timeout:installationTimeouts.providerMatrix});
  assert.equal(verify.status,0,verify.stdout.slice(-1200)+verify.stderr);
  const standaloneRoot = setup(t);
  fs.writeFileSync(path.join(standaloneRoot,'package.json'),esmProduct);
