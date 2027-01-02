@@ -22,6 +22,8 @@ The naming check covers new work. Adoption, recovery and resume preserve the ver
 
 An installed project reserves an initial profile hold before Git creates the linked checkout. `start` and `advance` return the exact `prepare-worktree-profile` command for a ready worktree with a pending profile. Run the command for the recorded checkout and run ID before beginning source work. The command verifies the canonical generation and installs the owned flavor and operation destinations in the linked checkout. The command verifies an already-installed exact generation during retry. Final admission occurs under the canonical writer after installation releases the installer lock. When another run updates the queue or locator, the installer checks the original reservation, claims, Git owner and current neighboring paths against the same handoff. A disjoint update can proceed through the current installation. A changed reservation or newly overlapping checkout requires inspection.
 
+The initial worktree installer has 120 seconds to copy the owned bundle. Each verification, inherited profile preflight and compatible refresh subprocess retains a 40-second limit. After a timeout, the handoff checks for an installation lock or journal before inspecting a completed profile. Allow time for both recovery verification and final admission verification when wrapping the handoff. Never repeat an installation solely because the original response was lost.
+
 ### Launch profile mismatch
 
 For reviewed local delivery from a sibling checkout, compare the launch and canonical profile identities in the reservation error. The identities cover the composed profiles, so equal release versions alone cannot establish compatibility. A different project root requires restoration of the correctly owned canonical installation.
@@ -61,6 +63,8 @@ The handoff uses the original branch, base, locator and claims. If Git creation 
 Controller helpers called from any bound worktree route queue/index/history mutations through the canonical owner and writer lock. Branch copies of `future.md` and `future.json` supply no queue authority. Source fingerprints, recipes and runtime paths resolve the selected execution worktree, while task selection and terminal records resolve the canonical queue. A stale queue-copy edit never becomes an independent task source.
 
 ## Concurrency and publication
+
+A wave assigns eligible fresh work before retries. A generation counts uses of a slot. A retry keeps the original slot when available. The failed attempt stays in the original slot history. If a reader observes a queue or checkpoint change during progress validation, repeat the read. A stable invalid checkpoint requires inspection.
 
 Run the installed helper from the package directory for both actions on the same registered checkout. Acquire the resource before use with `{"resource":"stand/local","purpose":"Run local checks"}` in `claim.json`. Save the returned token privately. After stopping all owned processes, release with `{"resource":"stand/local","release":true,"token":"<returned token>"}` in `release.json`. Use the actual token and preserve the original resource and run. A busy resource requires owner inspection before cleanup.
 

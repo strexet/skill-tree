@@ -156,9 +156,14 @@ def generated_outputs(root):
 def validation_scope(store, task, resources, checked_recipes=None):
     checks, reads, exclusive = [], set(), set()
     for check in workflow.check_specs(task):
-        recipe = (workflow.recipe_for(store, check)[0] if checked_recipes is None
-                  else checked_recipes[check['id']])
-        paths = check['sources'] + recipe.get('input_paths', [])
+        if checked_recipes is None:
+            recipe, _, recipe_inputs = workflow.recipe_basis(store, check)
+            runtime_paths = recipe_inputs.get('runtime_inputs', {}).get('paths', {})
+        else:
+            # Completed scopes already include inputs verified in the owning checkout.
+            recipe = checked_recipes[check['id']]
+            runtime_paths = ()
+        paths = [*check['sources'], *recipe.get('input_paths', []), *runtime_paths]
         reads.update(checked_path(store.source_root, path) for path in paths)
         lane = recipe['lane']
         check_resources = []
@@ -433,6 +438,30 @@ def dependency_holds(store, candidate, completed, progress, claims):
     return reasons
 
 
+def review_prerequisites(store, state, completed, dependencies):
+    # The canonical checkout may not yet contain a prerequisite delivered on the peer.
+    # Keep every recorded input reserved even when its queue-side bytes differ.
+    inputs = set()
+    for tid in workflow.completed_dependency_order(store, completed, dependencies, observed_state=state):
+        expected = completed[tid].get('source_fingerprints')
+        if not expected or None in expected.values():
+            raise ValueError('Missing review prerequisite fingerprints: ' + tid)
+        inputs.update(checked_path(store.source_root, path) for path in expected)
+    return sorted(inputs)
+
+
+def depends_on(dependencies, target, completed):
+    pending, visited = list(dependencies), set()
+    while pending:
+        tid = pending.pop()
+        if tid == target:
+            return True
+        if tid not in visited:
+            visited.add(tid)
+            pending.extend(completed.get(tid, {}).get('depends_on', []))
+    return False
+
+
 def controller_review_tasks(state, completed, claims):
     registry = state.get('run_registry') or {}
     runs = registry.get('runs', {})
@@ -474,6 +503,7 @@ def controller_review_inputs(store, state, selected):
             view = workflow.Store(store.root, allow_unselected=True, neutral=True)
             workspaces.ensure_workspace(view, run)
             checkout = workspaces.checked_out_branch(view.source_root)
+            checkout['changes'] = review_changes(view.source_root, run, checkout['head'])
             inputs['checkout'] = checkout
             inputs['path'] = str(view.source_root)
             inputs['source'] = {path: workflow.file_hash(view.source_root / path) for path in REVIEW_INPUTS}
@@ -484,30 +514,141 @@ def controller_review_inputs(store, state, selected):
     return observed, checkouts
 
 
-def completed_check_recipe(view, run, task, check, result):
-    recipe, environment = workflow.recipe_for(view, check)
-    sources = workflow.fingerprints(view, check['sources'])
-    if any(value is None for value in sources.values()):
-        raise ValueError('Completed validation source inputs are unavailable: ' + check['id'])
-    if recipe['lane'] in workflow.PRODUCT_LANES:
-        # Reconstruct the accepted check identity from its recorded session and artifacts.
-        session = result.get('execution_sessions', {}).get(environment)
-        if not session:
-            raise ValueError('The current recipe and inputs do not match completed validation session: ' + check['id'])
-        fields = ('tool_identity', 'fixture_identity', 'build_identity', 'save_service_isolation', 'editor_version')
-        identity = {field: session[field] for field in fields if field in session}
-        identity['evidence'] = [workflow.evidence_pointer(view, ref, required=True)
-                                for ref in session['identity_evidence']]
-        environment = workflow.digest(workflow.dump({'recipe_environment': environment, 'execution': identity}).encode())
-    executable = {name: check[name] for name in ('recipe_id', 'sources', 'parameters', 'assertion')}
-    key = workflow.digest(workflow.dump({'check': executable, 'recipe': recipe, 'sources': sources,
-        'environment': environment, 'group': workflow.group_fingerprint(view, task, {'active_run': run})}).encode())
-    if (key, workflow.task_signature(task)) != (result['key'], result['definition']):
-        raise ValueError('The current recipe and inputs do not match completed validation: ' + check['id'])
-    return recipe
+REVIEW_HOLD_CLEAR = ('Inspect the owning checkout and restore missing proof or accept current checks and '
+                     'any required source review on the same controller. Refresh the preview after delivery.')
 
 
-def completed_review_scope(store, run, outcome, view, checkout, outputs):
+def review_changes(root, run, head):
+    """Include review fixes, merge resolutions and pending edits, excluding clean base imports."""
+    workspace = run['workspace']
+    base = workspace['base_commit']
+    branch = workspace['base_branch']
+    ref = ('refs/heads/' + branch if workspace['local_base']
+           else 'refs/remotes/' + workspace['remote'] + '/' + branch)
+    # Fall back to the frozen base if no matching local target is available.
+    target = workspaces.local_git(root, 'rev-parse', '--verify', '--quiet', ref + '^{commit}', accepted=(0, 1))
+    if target.returncode == 0:
+        common = workspaces.local_git(root, 'merge-base', '--all', head, target.stdout.decode().strip(),
+                                      accepted=(0, 1)).stdout.decode().split()
+        if len(common) == 1 and not workspaces.local_git(
+                root, 'merge-base', '--is-ancestor', base, common[0], accepted=(0, 1)).returncode:
+            base = common[0]
+    # The first-parent log also retains edits subsequently reverted by the review branch.
+    direct = workspaces.local_git_paths(root, 'log', '--first-parent', '--no-merges', '--format=',
+                                        '--name-only', '--no-renames', '-z', base + '..' + head, '--')
+    changed = workspaces.local_git_paths(root, 'diff', '--name-only', '--no-renames', '-z', base, head, '--')
+    return sorted(direct | changed | set(workspaces.task_commit_baseline(root)['dirty']))
+
+
+def review_validation(view, state, run, task, outcome):
+    """Only proven content drift permits a bounded hold. A changed recipe loses its read set."""
+    tid = task['id']
+    records = run.get('revalidated_checks', {})
+    if not isinstance(records, dict) or state['task_progress'].get(tid, {}).get('revalidation'):
+        raise ValueError('Controller revalidation is incomplete: ' + tid)
+    basis = 'revalidation' if tid in records else 'completion'
+    results = records.get(tid, outcome['check_results'])
+    checks = outcome['validation_plan']
+    if not isinstance(results, list) or len(results) != len(checks):
+        raise ValueError('The controller lacks exact validation results for the review scope')
+    registered = {item['check']['id']: item for item in results}
+    if set(registered) != {check['id'] for check in checks}:
+        raise ValueError('The controller lacks exact validation results for the review scope')
+
+    context = {**state, 'active_run': run}
+    recipes, observations, covered = {}, {}, {}
+    inputs = {'.skill-tree/installation/profile.json', '.skill-tree/config/repository.json'}
+    stale = []
+    for check in checks:
+        cid = check['id']
+        item = registered[cid]
+        result = item['result']
+        if item['check'] != check or result['result'] != 'pass' or not result['evidence']:
+            raise ValueError('The controller lacks a matching passing validation result')
+        sessions = result.get('execution_sessions', {})
+        if not isinstance(sessions, dict):
+            raise ValueError('Invalid historical check sessions')
+        accepted = result['sources']
+        current = workflow.check_snapshot(view, task, check, context, historical_sessions=sessions)
+        if current['definition'] != result['definition'] or current['sources'].keys() != accepted.keys():
+            raise ValueError('The accepted validation contract changed: ' + cid)
+        proof = current
+        if current['sources'] != accepted:
+            # Reproduce the original key, never substitute a guessed queue-side recipe.
+            proof = workflow.check_snapshot(view, task, check, context, historical_sessions=sessions,
+                                             file_overrides=accepted)
+            stale.append(cid)
+        if (proof['key'] != result['key'] or proof['sources'] != accepted
+                or proof['recipe'] != current['recipe']
+                or proof['environment_identity'] != current['environment_identity']
+                or current['environment_identity'] != result['environment_identity']):
+            raise ValueError('The recipe or environment cannot verify the accepted check: ' + cid)
+        recipe = current['recipe']
+        workflow.verify_current_local_check_receipt(view, recipe, result)
+        if 'runner_launch_sha256' in result:
+            inputs.add(result['runner_result']['path'])
+            executable = Path(workflow.local_check_executable_inputs(view, recipe['argv'])['argv'][0])
+            if executable.is_relative_to(view.source_root):
+                inputs.add(executable.relative_to(view.source_root).as_posix())
+        workflow.verify_current_build_receipt(view, recipe, result)
+        if recipe.get('argv'):
+            inputs.add(workflow.CHECK_SELECTION_POLICY)
+        if recipe.get('runtime_inputs') or recipe['lane'] in workflow.PRODUCT_LANES:
+            # Core includes file-valued argv options alongside declared runtime paths.
+            _, environment, recipe_inputs = workflow.recipe_basis(view, check)
+            inputs.update(recipe_inputs.get('runtime_inputs', {}).get('paths', {}))
+            if recipe['lane'] in workflow.PRODUCT_LANES:
+                for ref in sessions[environment]['identity_evidence']:
+                    inputs.add(ref if isinstance(ref, str) else ref['path'])
+        if recipe.get('execution_binding'):
+            profile, _, _ = workflow.recipe_declaration(view, check)
+            binding = profile['execution_bindings'][recipe['execution_binding']]
+            inputs.update(binding['source_paths'])
+            inputs.update(binding.get('queue_paths', []))
+            inputs.update([binding['locator'], binding['review_path'],
+                           'ProjectSettings/ProjectVersion.txt', 'Packages/packages-lock.json'])
+        for ref in result['evidence']:
+            if not ref.get('available') or not ref.get('sha256'):
+                raise ValueError('Missing accepted evidence digest: ' + cid)
+            workflow.evidence_pointer(view, ref, required=True)
+            inputs.add(ref['path'])
+        for path, digest in accepted.items():
+            if covered.setdefault(path, digest) != digest:
+                raise ValueError('Conflicting accepted source fingerprints: ' + path)
+        recipes[cid] = recipe
+        observations[cid] = current['key']
+
+    original = outcome['source_fingerprints']
+    if not original or None in original.values():
+        raise ValueError('Missing completion fingerprints: ' + tid)
+    uncovered = original.keys() - covered.keys()
+    expected = {path: original[path] for path in uncovered}
+    reviews = run.get('revalidation_source_reviews', {})
+    if basis == 'revalidation' and tid in reviews:
+        review = reviews[tid]
+        expected = review['sources']
+        if expected.keys() != uncovered:
+            raise ValueError('Source review does not cover the original completion inputs')
+        claims = workflow.source_review_claims(tid, expected, results)
+        if any(review[key] != value for key, value in claims.items()):
+            raise ValueError('Source review belongs to different checks')
+        inputs.add(workflow.read_source_review(view, review['evidence'], claims)['path'])
+    elif basis == 'revalidation' and uncovered and any(
+            original[path] != covered[path] for path in original.keys() & covered.keys()):
+        raise ValueError('Accepted revalidation still requires a source review')
+    observed = workflow.fingerprints(view, uncovered)
+    if None in observed.values():
+        raise ValueError('An uncovered completion input is unavailable')
+    if observed != expected:
+        if basis == 'revalidation' and tid not in reviews:
+            raise ValueError('Missing source review for changed completion inputs')
+        stale.append('completion inputs')
+    return {'basis': basis, 'recipes': recipes, 'observations': observations, 'uncovered': observed,
+            'inputs': inputs | covered.keys() | original.keys(),
+            'stale': 'Changed validation inputs: ' + ', '.join(stale) if stale else None}
+
+
+def completed_review_scope(store, state, run, outcome, view, checkout, outputs):
     receipt = outcome.get('task_git_commit')
     if not isinstance(receipt, dict):
         raise ValueError('The completed outcome has no scoped Git receipt')
@@ -537,29 +678,22 @@ def completed_review_scope(store, run, outcome, view, checkout, outputs):
     if (workflow.task_signature(task) != outcome.get('validation_signature')
             or checks != outcome.get('validation_plan')):
         raise ValueError('The removed task validation contract differs from the completed outcome')
-    results = outcome.get('check_results', [])
-    registered = {item['check']['id']: item for item in results}
-    if len(results) != len(checks) or registered.keys() != {check['id'] for check in checks}:
-        raise ValueError('The completed outcome lacks exact validation results for the review scope')
-    checked_recipes = {}
-    for check in checks:
-        item = registered[check['id']]
-        result = item['result']
-        if item['check'] != check or result['result'] != 'pass':
-            raise ValueError('The completed outcome lacks a matching passing validation result')
-        checked_recipes[check['id']] = completed_check_recipe(view, run, task, check, result)
-    scope = describe(view, task, outputs, (), checked_recipes=checked_recipes)
+    task['completed_contract'] = True
+    validation = review_validation(view, state, run, task, outcome)
+    scope = describe(view, task, outputs, (), checked_recipes=validation['recipes'])
     if scope['reasons']:
         raise ValueError(scope['reasons'][0]['detail'])
-    scope['touch'] = sorted(set(scope['touch']) | {checked_path(root, path) for path in actual})
+    scope['touch'] = sorted(set(scope['touch']) | {
+        checked_path(root, path) for path in actual | set(checkout['changes'])
+    })
     scope['check_inputs'] = sorted(set(scope['check_inputs']) | {
-        checked_path(root, path) for path in outcome['source_fingerprints']
+        checked_path(root, path) for path in validation['inputs']
     })
     scope['generated_consumers'] = {
         source: sorted(consumers) for source, consumers in sorted(outputs.items())
         if any(overlap(source, path) for path in scope['touch'])
     }
-    return scope, task
+    return scope, task, validation
 
 
 def schedule(store, roots, decision):
@@ -657,7 +791,9 @@ def availability(store, state, tasks, selected, deferred):
 
 
 def snapshot(store):
-    if any((store.base / name).exists() for name in ('.writer-lock', '.transaction.json')):
+    own_release = (getattr(store,'_writer_active',False)
+                   and (getattr(store,'_local_delivery',None) or {}).get('kind')=='project-resume')
+    if (store.base/'.transaction.json').exists() or (not own_release and (store.base/'.writer-lock').exists()):
         raise ValueError('Queue writer or recovery in progress. Retry the preview after reconciliation.')
     root = store.source_root
     head = workspaces.git(root, 'rev-parse', 'HEAD') if workspaces.common_dir(root) else None
@@ -671,15 +807,21 @@ def snapshot(store):
     }
 
 
-def preview(store, workers, selectors=(), *, declared_resources=None):
+def preview(store, workers, selectors=(), *, declared_resources=None, observation=None):
+    """Preview Ready work. A caller may pass its own (text, tasks, state) read of the same queue."""
     declared_resources = declared_resources or {}
     before = snapshot(store)
     store.verify_future_integrity()
-    text = store.text()
+    if observation is None:
+        text = store.text()
+        state, tasks = None, None
+    else:
+        text, tasks, state = observation
     if workflow.digest(text.encode()) != before['queue_sha256']:
         raise ValueError('Queue changed while reading the preview. Retry.')
-    state = store.load(text)
-    tasks = workflow.parse(text)
+    if state is None:
+        state = store.load(text)
+        tasks = workflow.parse(text)
     by_id = {task['id']: task for task in tasks}
     prioritized = [task for task in tasks if task['queue'] == READY_QUEUE]
     exact = set(selectors)
@@ -721,18 +863,19 @@ def preview(store, workers, selectors=(), *, declared_resources=None):
                 peer_outputs = relevant['outputs']
                 combined_outputs = {path: outputs.get(path, set()) | peer_outputs.get(path, set())
                                     for path in outputs.keys() | peer_outputs.keys()}
-                scope, task = completed_review_scope(store, run, outcome, view, found_checkout, combined_outputs)
-                review_checks.append((view, run, task, outcome['check_results']))
-                if claims.get(task_id) == run_id and task_id not in progress:
+                scope, task, validation = completed_review_scope(
+                    store, state, run, outcome, view, found_checkout, combined_outputs)
+                review_checks.append((view, run, task, outcome, validation))
+                if claims.get(task_id) == run_id and task_id not in progress and (not finished or not validation['stale']):
                     del claims[task_id]
                 if not finished:
-                    review_scopes.append((run_id, task_id, scope, None))
-            except (KeyError, OSError, ValueError) as error:
+                    scope['prerequisite_inputs'] = review_prerequisites(store, state, completed, scope['dependencies'])
+                    review_scopes.append({'run_id': run_id, 'task_id': task_id, 'scope': scope,
+                                          'stale': validation['stale'], 'basis': validation['basis']})
+            except (AttributeError, KeyError, OSError, TypeError, ValueError) as error:
                 if not finished:
-                    review_scopes.append((run_id, task_id, None, str(error)))
-    for _, _, scope, _ in review_scopes:
-        if scope is not None:
-            dependency_holds(store, scope, completed, progress, claims)
+                    review_scopes.append({'run_id': run_id, 'task_id': task_id, 'scope': None,
+                                          'detail': str(error)})
     pending_holds = {}
     for task in tasks:
         if task['queue'] == 'Pending Queue' and task['relation'] in {'blocker', 'subtask'}:
@@ -782,12 +925,17 @@ def preview(store, workers, selectors=(), *, declared_resources=None):
                 reasons.append({'kind': 'active-scope-unverified', 'task_id': active_id})
             else:
                 reasons.extend(conflicts(item, scope))
-        for review_run, review_task, scope, error in review_scopes:
-            if scope is None:
-                reasons.append({'kind': 'review-scope-unverified', 'task_id': review_task,
-                                'run_id': review_run, 'detail': error})
-            elif review_task != task_id:
-                reasons.extend({**reason, 'run_id': review_run} for reason in conflicts(item, scope))
+        for review in review_scopes:
+            hold = {'task_id': review['task_id'], 'run_id': review['run_id']}
+            if review['scope'] is None:
+                reasons.append({'kind': 'review-scope-unverified', **hold, 'detail': review['detail'],
+                                'clear': REVIEW_HOLD_CLEAR})
+            elif review['task_id'] != task_id:
+                overlaps = [{**reason, 'run_id': review['run_id']} for reason in conflicts(item, review['scope'])]
+                if review['stale'] and (overlaps or depends_on(item['dependencies'], review['task_id'], completed)):
+                    reasons.append({'kind': 'review-validation-stale', **hold, 'basis': review['basis'],
+                                    'detail': review['stale'], 'clear': REVIEW_HOLD_CLEAR})
+                reasons.extend(overlaps)
         for other in selected:
             reasons.extend(conflicts(item, other))
         if not reasons and len(selected) == workers:
@@ -806,10 +954,10 @@ def preview(store, workers, selectors=(), *, declared_resources=None):
         overlap(path, common) for path in item['touch'] for common in COMPOSITION_INPUTS
     )] if (store.source_root / RESOURCE_MAP).is_file() else []
     try:
-        for view, run, task, results in review_checks:
-            for item in results:
-                completed_check_recipe(view, run, task, item['check'], item['result'])
-    except (KeyError, OSError, ValueError) as error:
+        for view, run, task, outcome, proof in review_checks:
+            if review_validation(view, state, run, task, outcome) != proof:
+                raise ValueError('Controller review inputs changed')
+    except (AttributeError, KeyError, OSError, TypeError, ValueError) as error:
         raise ValueError('Controller review validation inputs changed during preview. Retry.') from error
     if controller_review_inputs(store, state, reviewing)[0] != review_inputs:
         raise ValueError('Controller review proof changed during preview. Retry.')

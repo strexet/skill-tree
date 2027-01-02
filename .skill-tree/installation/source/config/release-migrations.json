@@ -99,6 +99,9 @@
     ],
     "1.1.0": [
       "owned-installer-refresh"
+    ],
+    "1.2.0": [
+      "owned-installer-refresh"
     ]
   }
 }

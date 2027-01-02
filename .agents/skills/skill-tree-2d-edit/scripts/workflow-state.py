@@ -1001,7 +1001,8 @@ class Store:
         value={'format':FORMAT,'source_hash':digest(text.encode()),'schema':2,'tasks':task_index(tasks),'active_run':None,'task_progress':{}}
         self.owned('.skill-tree/documents/future.json')
         if self.state.exists():
-            old=json.loads(self.state.read_text())
+            checkpoint = self.state.read_bytes()
+            old=json.loads(checkpoint)
             if old.get('format')!=FORMAT or old.get('schema') not in {2,3} or not isinstance(old.get('tasks'),list) or 'active_run' not in old: raise WorkflowError('Unsupported checkpoint; reinstall and run explicit setup')
             if old['schema']==3 and not old.get('run_registry'):raise WorkflowError('Schema 3 requires the run registry; explicit recovery required')
             if old['schema']==2 and old.get('run_registry'):raise WorkflowError('Unfinalized run registry requires explicit workspace-setup confirm_queue_id')
@@ -1017,7 +1018,14 @@ class Store:
             else:value=workspaces.project(self,value)
             for retained in historical_runs(value.get('run_registry',{})).values():validate_run(retained)
             value['task_progress']=old.get('task_progress')
-            validate_progress(value,tasks,self.completed_outcome_ids())
+            try:
+                validate_progress(value,tasks,self.completed_outcome_ids())
+            except WorkflowError as error:
+                # A reader can see the next writer's progress after reading the prior queue.
+                # Preserve the original diagnosis for a stable, invalid checkpoint.
+                if self.text() != text or file_hash(self.state) != digest(checkpoint):
+                    raise WorkflowError('Queue or checkpoint changed. Repeat the read before continuing.') from error
+                raise
         return value
     def outcome_projection(self):
         path = self.owned(OUTCOME_LEDGER)
@@ -1172,6 +1180,9 @@ def validate_run(run):
         if type(budget['limit_seconds']) not in {int,float} or budget['limit_seconds']<=0:raise WorkflowError('Selected-task budget limit must be positive')
         if type(budget['used_seconds']) not in {int,float} or budget['used_seconds']<0:raise WorkflowError('Selected-task budget usage must be non-negative')
         if not isinstance(budget['rationale'],str) or not budget['rationale'].strip():raise WorkflowError('Selected-task budget requires a concrete rationale')
+    if run.get('checkpoint_wait') and (run.get('phase')!='blocked'
+            or run['checkpoint_wait']['stop_sha256']!=digest(dump(run.get('stop_reason')).encode())):
+        raise WorkflowError('Preserve the active checkpoint wait until release')
     if not isinstance(run['phase'],str) or (run['stop_reason'] is not None and not isinstance(run['stop_reason'],str)):raise WorkflowError('Corrupt checkpoint phase/reason')
     for key in ['partial_work','history_refs']:
         if key in run and (not isinstance(run[key],list) or any(not isinstance(v,str) for v in run[key])):raise WorkflowError('Corrupt checkpoint references')
@@ -1472,6 +1483,7 @@ def intake(store,payload):
         if dispatch:
             replay=dispatch.observed(store)
             if replay is not None:return replay
+            workspaces.guard_project(store.root,'directed intake')
         batched='items' in payload
         if batched and set(payload)-{'items','intake_batch_id','expected_source_hash','full_cycle_partition'}:
             raise WorkflowError('Batch input permits items, intake batch identity and source guard')
@@ -2147,6 +2159,7 @@ def process(store,payload,*,reviewed_proposal=None):
         with store.lock():
             replay=dispatch.observed(store)
             if replay is not None:return replay
+            workspaces.guard_project(store.root,'directed process')
             store.guard(payload['expected_source_hash'])
     if {'topic', 'intake_batch_ids', 'group'} & payload.keys():
         raise WorkflowError('Resolve group filters before processing and pass the exact Pending IDs and source hash')
@@ -2164,6 +2177,7 @@ def process(store,payload,*,reviewed_proposal=None):
         if dispatch:
             replay=dispatch.observed(store)
             if replay is not None:return replay
+            workspaces.guard_project(store.root,'directed process')
         store.guard(payload.get('expected_source_hash'))
         text=store.text();state=store.load(text)
         if 'process_ahead' in payload:
@@ -3320,7 +3334,7 @@ def selected_context(store, request):
     return result
 
 
-def parallel_status(store, ids=()):
+def parallel_status(store, ids=(), observation=None):
     helper=Path(__file__).with_name('parallel-preview.py')
     if not helper.is_file():
         return {'state':'unavailable','reason':'Use the Full Cycle package for parallel analysis'}
@@ -3331,7 +3345,7 @@ def parallel_status(store, ids=()):
         except (ValueError,OSError):
             config={}
         limit=min(config.get('worker_cap',8),config.get('slots',8))
-        return planner.preview(store,limit,ids)['parallel']
+        return planner.preview(store,limit,ids,observation=observation)['parallel']
     except (ValueError,OSError,KeyError,TypeError) as error:
         return {'state':'unavailable','reason':str(error)}
 
@@ -3411,7 +3425,8 @@ def task_status(store, request):
               'items': rows, 'ties': ties, 'detail': 'read, decision-trace or history by exact ID'}
     selected_ready=[row['id'] for row in chosen if row['queue']=='Prioritized Next Changes']
     if selected_ready or 'selectors' not in request:
-        result['parallel']=parallel_status(store,selected_ready if 'selectors' in request or 'group' in request else ())
+        result['parallel']=parallel_status(store,selected_ready if 'selectors' in request or 'group' in request else (),
+                                           observation=(text,tasks,state))
     stamp = digest(dump([before, result]).encode())
     if before != observation_generation(store) or before[0] != state['source_hash'] or request.get('expected_snapshot', stamp) != stamp:
         raise WorkflowError('Status changed. Repeat the exact read before continuing.')
@@ -3684,6 +3699,67 @@ def _ready_cycle(store, text, state, task_ids, target, *, own_run=None):
     return {**view,'start':start}
 
 
+def ready_group(store, area, ordered_roots, target, *, own_run=None):
+    """One exact Director assignment. Core retains its normal priority ordering."""
+    if (not isinstance(ordered_roots,list) or len(ordered_roots)<2 or not isinstance(target,str) or not target
+            or not area.get('id') or area.get('scope')!='.' or not {'preview','launch'}<=set(area.get('allowed_effects',[]))
+            or store.root!=workspaces.canonical(store.root) or workspaces.repo_id(store.root)!=area.get('repo_id')):
+        raise WorkflowError('Select multiple Ready roots in one exact registered project')
+    text = store.text()
+    state = store.load(text)
+    target = workspaces.integration_branch(store.root,target)
+    view = _ready_cycle(store,text,state,ordered_roots,target,own_run=own_run)
+    if view['queue_id']!=area.get('queue_id'):
+        raise WorkflowError('The Ready group belongs to another queue')
+    planner = owned_module('director_group_scope',Path(__file__).with_name('parallel-preview.py'))
+    outputs = planner.generated_outputs(store.root)
+    resources = planner.named_resources(store.root)
+    tasks = parse(text)
+    by_id = {task['id']:task for task in tasks}
+    completed = {row['task_id']:row for row in store.outcomes() if row['disposition']=='completed'}
+    peers,holds = planner.peer_holds(store,state,tasks,completed,outputs,resources,own=own_run)
+    claims = state['run_registry']['claims']
+    members = {}
+    paths,inputs,keys = set(),set(),set()
+    for tid in view['task_ids']+view['required_dependency_ids']:
+        task = by_id[tid]
+        progress = state['task_progress'].get(tid)
+        if progress and (not own_run or progress.get('run_id')!=own_run):
+            raise WorkflowError('Ready group member already in progress '+tid)
+        item = planner.describe(store,task,outputs,resources)
+        holds.extend(item['reasons'])
+        holds.extend(row for row in planner.dependency_holds(store,item,completed,state['task_progress'],claims)
+                     if row['kind']!='dependency-incomplete')
+        for peer in peers:
+            holds.extend(planner.conflicts(item,peer))
+        members[tid] = digest(task['body'].encode())
+        paths.update(planner.writes(item)+item['binding_manifests'])
+        inputs.update(item['check_inputs']+item['prerequisite_inputs'])
+        keys.update(item['exclusive_resources'])
+    if holds:
+        raise WorkflowError('Resolve Ready group scope conflicts before freeze: '+holds[0]['kind'])
+    if any(not re.fullmatch(r'[a-z0-9][a-z0-9:/._-]*',key) for key in keys):
+        raise WorkflowError('Select stable Core resource identities for the Ready group')
+    if any(key in keys and (not own_run or row['run_id']!=own_run)
+           for key,row in state['run_registry']['resources'].items()):
+        raise WorkflowError('Ready group exclusive resource is occupied')
+    group = dict(project_id=area['id'],repo_id=area['repo_id'],queue_id=view['queue_id'],
+                 queue_sha256=view['queue_sha256'],target_branch=target,ordered_roots=list(ordered_roots),
+                 task_ids=view['task_ids'],required_dependency_ids=view['required_dependency_ids'],
+                 completed_dependency_ids=view['completed_dependency_ids'],core_scope=view['start']['ready_scope'],
+                 members=members,write_paths=sorted(paths),check_inputs=sorted(inputs),resources=sorted(keys))
+    if store.text()!=text or store.load()!=state:
+        raise WorkflowError('Refresh the changed Ready group')
+    return dict(group,ready_scope=digest(dump(group).encode()))
+
+
+def verify_ready_group(store, area, group, *, own_run=None):
+    if not isinstance(group,dict) or ready_group(store,area,group.get('ordered_roots'),group.get('target_branch'),
+                                                own_run=own_run)!=group:
+        raise WorkflowError('Refresh the original Ready group and reviewed scope')
+    return group
+
+
 def ready_cycle_preview(store, request):
     if (not isinstance(request,dict) or 'task_ids' not in request or set(request)-{'task_ids','target_branch'}
             or 'target_branch' in request and not isinstance(request['target_branch'],str)
@@ -3705,6 +3781,10 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
     if workspaces.update_request(store.root):
         raise InstallationLockBusy('An update is draining the queue. Defer new work')
     dispatch,options=child_dispatch('start',workspace or {},start_context={'mode':mode,'selector':selector,'limits':limits})
+    if mode=='all' and 'director_ready' in options:
+        raise WorkflowError('A grouped Director launch requires the original frozen assignment')
+    if 'executor_request' in options and 'director_ready' not in options:
+        raise WorkflowError('Executor requests require the exact Director Ready route')
     requested_resume=options.get('resume_run_id')
     if 'resume_run_id' in options:
         if dispatch or store.run_id or not valid_id(requested_resume,'WR'):
@@ -3712,10 +3792,14 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
         options={key:value for key,value in options.items() if key!='resume_run_id'}
     request={'mode':mode,'selector':selector,'limits':limits,'options':options,
              'checkout':str(store.source_root),'standalone':store.neutral}
+    group = ((dispatch.route or {}).get('ready_group') if dispatch else None)
+    grouped = bool(group and mode=='all' and selector is None and options.get('implementation_operation')=='implement-all'
+                   and options.get('full_cycle_delivery') is True and options.get('snapshot_ids')==group['task_ids']
+                   and options.get('expected_remote_sha256') and options.get('expected_base_commit'))
     authorized_child = (directed_scope is not None and dispatch is not None and not reviewed_directed
-                        and mode == 'next' and options.get('implementation_operation') == 'work-through-next'
+                        and (grouped or not group and mode == 'next' and options.get('implementation_operation') == 'work-through-next')
                         and directed_scope == dispatch.start_authority())
-    if ('directed_scope' in options or directed_scope is not None and not authorized_child
+    if (group and not authorized_child or 'directed_scope' in options or directed_scope is not None and not authorized_child
             or dispatch and not authorized_child and ('delivery_authorization' in options or
                                                        'full_cycle_delivery' in options or 'full_cycle_wave' in options)):
         raise WorkflowError('A directed delivery requires the verified assignment and original Director authorization')
@@ -3795,6 +3879,7 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
                     replay=dispatch.observed(store)
                     if replay is not None:return replay
             raise
+    workspaces.guard_project(store.root,'controller launch')
     pre_tasks,pre_chosen,pre_snapshot=_start_selection(store,mode,selector,options)
     for tid in dependency_scope(pre_tasks,{'snapshot':pre_snapshot}):prepare_hook_admission(store,scope=tid)
     with store.lock():
@@ -3812,6 +3897,7 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
         if not registry and state['active_run'] is not None: raise WorkflowError('Active run exists; resume the recorded run')
         if not registry and (operation or workspaces.common_dir(store.root)):
             raise WorkflowError('Git controllers require workspace-setup before start')
+        workspaces.guard_project(store.root,'controller launch')
         tasks,chosen,snapshot=_start_selection(store,mode,selector,options,text)
         start_sha=digest(dump({**request,'resolved':options,'admission':admission}).encode())
         retained=None
@@ -3824,8 +3910,16 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
                 retained=candidate
         if requested_resume and (not retained or retained['id']!=requested_resume):
             raise WorkflowError('Resume requires the exact original request and reserved run claims')
-        if 'director_ready' in options and not guard_shared_project(store,ready=options):
+        ready_home = guard_shared_project(store,ready=options) if 'director_ready' in options else None
+        if 'director_ready' in options and not ready_home:
             raise WorkflowError('The registered Director route is unavailable. Refresh the project route')
+        if grouped:
+            if (grant.get('target_branch')!=group['target_branch'] or group['queue_id']!=dispatch.identity['queue_id']
+                    or group['queue_sha256']!=expected_hash):
+                raise WorkflowError('Restore the frozen group, queue and grant')
+            verify_ready_group(store,dict(id=group['project_id'],queue_id=group['queue_id'],repo_id=group['repo_id'],
+                                         scope='.',allowed_effects=['preview','launch']),group)
+            workspaces.verify_delivery_remote(store.root,options)
         if 'ready_scope' in options:
             preview=_ready_cycle(store,text,state,snapshot,grant.get('target_branch'),own_run=retained and retained['id'])
             expected=preview['start']
@@ -3851,7 +3945,7 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
         completed = {item['task_id']:item for item in store.outcomes() if item['disposition']=='completed'}
         # Normal Core controllers authorize the selected roots and immutable required history.
         # Directed dispatch retains the scope already approved by the Director assignment.
-        scope = dependency_scope(tasks,run) if dispatch else verified_dependency_scope(store,tasks,run,completed)
+        scope = dependency_scope(tasks,run) if dispatch and not grouped else verified_dependency_scope(store,tasks,run,completed)
         if scope & completed.keys():
             check_group_policy_sources(tasks, scope, completed.values())
         run['admitted_task_ids']=sorted(scope);run['required_ids']=list(run['admitted_task_ids'])
@@ -3892,14 +3986,28 @@ def start(store,mode,selector=None,limits=None,workspace=None,*,reviewed_directe
                 if 'expected_remote_sha256' in options:
                     run['delivery']['directed_remote'] = {'remote':options.get('remote','origin'),
                                                            'expected_remote_sha256':options['expected_remote_sha256']}
-            if managed_queue_guard is not None:
+            if managed_queue_guard is not None or grouped:
                 run['delivery']['required_merge_method']='merge'
             workspaces.reserve_initial_profile(store,run,path,done)
             run['provisioning'] = {**({'expected_base_commit':options['expected_base_commit']} if 'expected_base_commit' in options else {}),
                                    'queue_id': registry['queue_id'], 'git_storage':workspaces.provision_storage_id(store.root),
                                    'sources':store.provision_sources(text, run),
                                    'claims':sorted(set(run['admitted_task_ids']) - done)}
+            if ready_home:
+                director = owned_module('ready_director',Path(__file__).with_name('director-state.py'))
+                project = options['director_ready']['project_id']
+                review = director.require_ready_review(ready_home, store.root, project, snapshot, grant, options.get('executor_request'))
+                helper = director_dispatch_helper()
+                rules = director.owner_rules(ready_home, [project])
+                run['director_ready'] = dict(home=str(ready_home), binding=options['director_ready'],
+                    grant=grant, snapshot=snapshot, branch=run['workspace']['branch'], review=review,
+                    plugins=helper.route_plugins(store.root), rules_root=str(director._rule_root(ready_home)),
+                    rules_sha256=rules['sha256'])
+                run['director_ready_sha256'] = digest(dump(run['director_ready']).encode())
             if dispatch:
+                if dispatch.route:
+                    run['director_route'] = dispatch.route
+                    run['director_effect_revision'] = dispatch.effect_revision
                 run['dispatch_workspace_sha256']=digest(str(path).encode())
                 run['workspace']['dispatch_owner_token'] = str(uuid.uuid4())
             else:
@@ -3932,6 +4040,7 @@ def execution_run(run):
 
 def focus_maintenance(store,payload):
     """Bound explicitly requested non-product work while preserving a stopped controller."""
+    workspaces.guard_project(store.root,'maintenance focus')
     if workspaces.initial_profile_pending(store.load()['active_run']):
         raise WorkflowError('Complete the initial worktree profile before maintenance focus')
     admission=admit_profile(store)
@@ -4351,6 +4460,7 @@ def completed_revalidation_handoff(store,root,gap,state,completed,candidates):
 def advance(store):
     # Prepare hook scopes after installation. Share the wait budget with the
     # writer and refuse a new installer before repeating selection under lock.
+    workspaces.guard_project(store.root,'advance')
     wait_seconds = store.wait_for_installation()
     next_task(store)
     with store.lock(wait_seconds=wait_seconds):
@@ -4376,8 +4486,103 @@ def advance(store):
             result['wave']=worker_handoff(store,{'action':'wave-preview'})
         store.save(text,state);return result
 
+def blocker_view(record, *, at=None):
+    """Project one hold without inferring release authority from free text."""
+    age = None
+    try:
+        start = datetime.fromisoformat(record['first_observed'].replace('Z','+00:00'))
+        end = datetime.fromisoformat((at or now()).replace('Z','+00:00'))
+        if start.tzinfo and end.tzinfo and end >= start:
+            age = int((end-start).total_seconds())
+    except (AttributeError, KeyError, TypeError, ValueError):
+        pass
+    return {**record, 'age_seconds':age, 'uncertain':age is None or record['responsibility']=='unknown'}
+
+
+def run_blocker(run, *, at=None):
+    marker = run.get('director_question_hold') or {}
+    stop = run.get('stop_reason')
+    if not (stop or marker or run.get('phase') == 'blocked'):
+        return None
+    if marker.get('blocker'):
+        return blocker_view(marker['blocker'],at=at)
+    scope = dict(run_id=run.get('id'),task_id=run.get('stop_task_id') or run.get('current_task_id'))
+    stop_hash = digest(dump(stop).encode())
+    wait = run.get('checkpoint_wait') or {}
+    if not marker and wait.get('stop_sha256') == stop_hash and wait.get('responsibility') in ('external','coordinator'):
+        actor = wait['responsibility']
+        return blocker_view(dict(scope=scope, source='checkpoint', source_sha256=wait['source_sha256'],
+            wait_sha256=wait.get('wait_sha256'), prior_phase=wait.get('prior_phase'),
+            responsibility=actor, first_observed=wait['first_observed'], eligible=[actor], excluded=[],
+            release_condition=wait['release_condition'], next_action='Observe the external result' if actor=='external'
+            else 'Reconcile the recorded prerequisite'),at=at)
+    return blocker_view(dict(scope=scope,source='director-question' if marker else 'checkpoint',
+        source_sha256=marker.get('question_sha256',stop_hash),responsibility='unknown',eligible=[],excluded=[],
+        first_observed=None,release_condition=None,next_action='Inspect the original hold and identify release authority'),at=at)
+
+
+def queue_blockers(state, *, at=None):
+    registry = state.get('run_registry') or {}
+    runs = list(registry.get('runs',{}).values())
+    if not runs and state.get('active_run'):
+        runs = [state['active_run']]
+    result = [record for run in runs if (record := run_blocker(run,at=at))]
+    covered = {row['scope'].get('task_id') for row in result}
+    tasks = {item['id']:item for item in state.get('tasks',[]) if item.get('status')=='Blocked'}
+    for tid, progress in state.get('task_progress',{}).items():
+        if progress.get('stage')=='blocked':
+            tasks[tid] = progress
+    for tid, task in tasks.items():
+        if tid not in covered:
+            entry = run_blocker(dict(id=task.get('run_id'),current_task_id=tid,phase='blocked',
+                                     stop_reason=task.get('stop_reason') or task.get('status')), at=at)
+            entry['source'] = 'task'
+            result.append(entry)
+    return [{**row,'queue_id':registry.get('queue_id')} for row in result]
+
+
+def checkpoint_wait(run,payload):
+    # Classification is descriptive. Existing release guards still own the hold.
+    stop = payload.get('stop_reason',run.get('stop_reason'))
+    prior = run.get('checkpoint_wait')
+    if 'release_wait' in payload:
+        release = payload['release_wait']
+        if (not prior or 'wait_evidence' in payload or run.get('director_question_hold') or stop is not None
+                or set(payload)-{'release_wait','stop_reason','phase','next_action'}
+                or payload.get('phase')!=prior['prior_phase'] or not isinstance(release,dict)
+                or set(release)!={'actor','wait_sha256','result_sha256'}
+                or release['actor']!=prior['responsibility'] or release['wait_sha256']!=prior['wait_sha256']
+                or prior['stop_sha256']!=digest(dump(run.get('stop_reason')).encode())
+                or not isinstance(release['result_sha256'],str) or not re.fullmatch('[a-f0-9]{64}',release['result_sha256'])):
+            raise WorkflowError('Match the original checkpoint wait, actor and release evidence')
+        run.setdefault('wait_receipts',[]).append(dict(release,wait=prior,recorded_at=now()))
+        del run['checkpoint_wait']
+        return
+    if prior and (stop!=run['stop_reason'] or payload.get('phase',run['phase'])!=run['phase']):
+        raise WorkflowError('Provide the checkpoint wait release evidence before resuming')
+    if 'wait_evidence' in payload:
+        value = payload['wait_evidence']
+        if (not stop or payload.get('phase',run['phase'])!='blocked' or run.get('director_question_hold')
+                or run.get('stop_reason') and not run.get('checkpoint_wait')
+                or not isinstance(value,dict) or set(value)!={'responsibility','source_sha256','release_condition'}
+                or value['responsibility'] not in ('coordinator','external')
+                or not isinstance(value['source_sha256'],str) or not re.fullmatch('[a-f0-9]{64}',value['source_sha256'])
+                or not prior and run['phase'] not in ('implement','validate')
+                or not isinstance(value['release_condition'],str) or not value['release_condition'].strip()
+                or len(value['release_condition'])>512):
+            raise WorkflowError('Classify only a new checkpoint wait with a scoped source and release condition')
+        prior = run.get('checkpoint_wait',{})
+        record = dict(value,stop_sha256=digest(dump(stop).encode()),first_observed=prior.get('first_observed',now()))
+        record['prior_phase'] = prior.get('prior_phase',run['phase'])
+        record['wait_sha256'] = digest(dump([run['id'],run.get('current_task_id'),record]).encode())
+        if prior and record != prior:
+            raise WorkflowError('Preserve the original active wait evidence')
+        run['checkpoint_wait'] = record
+
+
+
 def checkpoint(store,payload):
-    allowed={'phase','partial_work','stop_reason','next_action','validation_consumed','task_budget_used_seconds','history_refs'}
+    allowed={'release_wait','wait_evidence','phase','partial_work','stop_reason','next_action','validation_consumed','task_budget_used_seconds','history_refs'}
     if set(payload)-allowed:raise WorkflowError('Checkpoint contains unsupported fields')
     with store.lock():
         text=store.text();state=store.load(text);run=state['active_run']
@@ -4388,6 +4593,7 @@ def checkpoint(store,payload):
             raise WorkflowError('Complete the verified initial worktree profile before changing the checkpoint phase or stop')
         if run.get('director_question_hold') and any(key in payload and payload[key]!=run.get(key) for key in ('phase','stop_reason','next_action')):
             raise WorkflowError('A Director question holds this checkpoint; use the exact Director answer handoff')
+        checkpoint_wait(run,payload)
         consumed=payload.get('validation_consumed',{})
         if not isinstance(consumed,dict):raise WorkflowError('Invalid consumed validation counters')
         for k,v in consumed.items():
@@ -4399,7 +4605,7 @@ def checkpoint(store,payload):
             if budget is None:raise WorkflowError('No selected-task budget exists')
             if type(used) not in {int,float} or used<budget['used_seconds']:raise WorkflowError('Selected-task budget usage cannot decrease')
             budget['used_seconds']=used
-        run.update({k:v for k,v in payload.items() if k not in {'validation_consumed','task_budget_used_seconds'}});validate_run(run);store.save(text,state);return run
+        run.update({k:v for k,v in payload.items() if k not in {'release_wait','wait_evidence','validation_consumed','task_budget_used_seconds'}});validate_run(run);store.save(text,state);return run
 
 REVIEW_PHASE_STEPS={
     're-review':'record a review of the current identity with orchestration-review',
@@ -4482,6 +4688,7 @@ def complete_task_commit(store, text, state, task, payload, request_hash, check_
     if not candidate or not valid_id(payload.get('review_id'),'DO'):
         raise WorkflowError('Scoped task completion requires a sealed change set and current review ID')
     review_identity=workspaces.task_review_identity(baseline,candidate,task['body'])
+    guard_director_route(store,state.get('active_run'),'review')
     frame=verified_implementation_review(store,payload['review_id'],review_identity,
         {'kind':'task','task_ids':[task['id']]})
     attempt=entry.get('task_git_attempt')
@@ -4490,6 +4697,7 @@ def complete_task_commit(store, text, state, task, payload, request_hash, check_
         actual=workspaces.task_commit_candidate(store.source_root,baseline,candidate['paths'])
         if actual!=candidate:
             raise WorkflowError('The scoped task candidate changed after review')
+        guard_director_route(store,state.get('active_run'),'commit')
         commit=workspaces.create_task_commit(store.source_root,baseline,candidate,task['id'],task['title'],trailers,body=body)
         deferred=deferred_review_findings(frame)
         attempt={**({'deferred_review_findings':deferred} if deferred else {}),
@@ -6684,6 +6892,9 @@ def cleanup_after_merge(store, state, run, *, locked_scope=None, external_remova
         return persist('removed', ignored=ignored)
 
     try:
+        group = workspaces.group_delivery(run)
+        if group and delivery.get('status')=='merged':
+            director_dispatch_helper().require_group_receipt(run,group)
         if run.get('stop_reason'):
             instruction = ('Resolve the active maintenance or Director hold before retrying'
                            if run.get('maintenance') or run.get('director_question_hold') else
@@ -6888,6 +7099,62 @@ def controller_review_identity(store):
     except (WorkflowError,workspaces.RunError) as error:
         candidate.update(check_evidence=[],check_evidence_unavailable=str(error))
     return candidate
+
+
+def require_reviewed_outcomes(run, outcomes):
+    tasks = set(run['admitted_task_ids'])
+    rows = [row for row in outcomes if row.get('run_id') == run['id']]
+    if (not tasks or tasks != set(run['completed_ids']) or tasks != set(run['completion_refs'])
+            or len(rows) != len(tasks) or {row['task_id'] for row in rows} != tasks):
+        raise WorkflowError('Require exactly one outcome per reviewed task')
+    commits = set()
+    for row in rows:
+        receipt = row.get('task_git_commit') or {}
+        commit = receipt.get('commit')
+        if (row['id'] != run['completion_refs'][row['task_id']] or row['disposition'] != 'completed'
+                or not backlog_commit_id(commit) or row.get('commits') != [commit] or commit in commits
+                or not all(receipt.get(key) for key in ('checkout', 'ref', 'tree', 'parent'))):
+            raise WorkflowError('Verify the completed task and its original scoped commit')
+        commits.add(commit)
+
+
+def require_reviewed_receipt(store, run):
+    """Check the immutable completion evidence, without replaying a live controller."""
+    delivery = run['delivery']
+    path = _delivery_receipt_path(run)
+    raw = store.owned(path).read_bytes()
+    if digest(raw) != delivery.get('reviewed_run_receipt_sha256'):
+        raise WorkflowError('Verify the original reviewed completion receipt')
+    store.expect_unchanged(path, digest(raw))
+    frozen = json.loads(raw)
+    if (any(run.get(key) != frozen.get(key) for key in
+            ('id', 'workspace', 'reviewed_local_delivery', 'admitted_task_ids', 'completed_ids', 'completion_refs'))
+            or frozen['delivery'] != {k:v for k,v in delivery.items() if k != 'reviewed_run_receipt_sha256'}):
+        raise WorkflowError('The completed run differs from its frozen review')
+    reviewed = delivery['reviewed_source']
+    launch = run['reviewed_local_delivery']['launch']
+    workspace = run['workspace']
+    head = reviewed['identity']['head']
+    if not backlog_commit_id(head) or launch['head'] != workspace['base_commit']:
+        raise WorkflowError('Require the exact launch and reviewed commits')
+    tree = workspaces.local_git_text(store.root, 'rev-parse', head+'^{tree}')
+    identity = dict(head=head, base_oid=launch['head'], source_digest=digest(tree.encode()))
+    source = dict(repository=workspace['repo_id'], source_ref='refs/heads/'+workspace['branch'],
+                  source_head=head, source_tree=tree)
+    scope = dict(kind='controller', run_id=run['id'], task_ids=run['admitted_task_ids'])
+    helper = owned_module('frozen_review', Path(__file__).with_name('decision-orchestration.py'))
+    try:
+        frame = helper.read(store, reviewed['review_id'])
+        if (frame['orchestration_hash'] != reviewed['review_hash'] or frame['phase'] != 'ready'
+                or frame['identity'] != identity or reviewed['identity'] != identity or reviewed['source'] != source
+                or reviewed['target_ref'] != launch['ref'] or reviewed['review_scope'] != scope
+                or any(frame['context'].get(k) != v for k,v in scope.items())
+                or not frame['checks']['passed'] or helper.open_findings(store, frame)):
+            raise WorkflowError('Require the original clean controller review on the exact source')
+    except helper.OrchestrationError as error:
+        raise WorkflowError(str(error)) from error
+    require_reviewed_outcomes(run, store.outcomes())
+    return head
 
 
 def freeze_reviewed_controller(store, payload):
@@ -9113,10 +9380,12 @@ try {
     environment = workspaces.local_git_environment()
     for name in ('NODE_OPTIONS', 'NODE_PATH'):
         environment.pop(name, None)
+    # Initial setup copies the complete bundle. Verification and refresh keep the shorter bound.
+    timeout = 120 if mode == 'install' and not (preflight or compatible) else 40
     try:
         process = subprocess.run(['node', '-e', program, str(module), str(store.root), mode,
                                   'preflight' if preflight else 'compatible' if compatible else 'initial'],
-                                 input=dump(request), capture_output=True, text=True, timeout=40,
+                                 input=dump(request), capture_output=True, text=True, timeout=timeout,
                                  env=environment)
     except (OSError, subprocess.TimeoutExpired) as error:
         if isinstance(error, subprocess.TimeoutExpired) and not compatible and not preflight:
@@ -10689,6 +10958,7 @@ def verify_build_launch(store,payload):
             deadline=datetime.fromisoformat(permission['deadline_utc'].replace('Z','+00:00'))
             if (deadline-datetime.now(timezone.utc)).total_seconds()<=permission['cleanup_seconds']:
                 raise WorkflowError('The original build launch deadline lacks a cleanup reserve')
+        workspaces.guard_project(store.root,'build launch')
         launch=run_build_guard('verify_launch',store,preflight,attempt['attempt_id'],changes)
         if file_hash(profile_path)!=profile_hash:
             raise WorkflowError('The owned recipe profile changed during build launch verification')
@@ -11320,7 +11590,12 @@ def get_check(store,state,payload,*,reconciling=False):
     if len(matches)!=1:raise WorkflowError('Absent check identity')
     return task,matches[0]
 
+def guard_director_route(store,run,action,**options):
+    if run and ('director_route' in run or run.get('director_effect_revision') or 'director_ready' in run or run.get('director_ready_sha256')):
+        return director_dispatch_helper().guard_route(store,run,action,**options)
+
 def assert_admission(store,state,tid=None):
+    guard_director_route(store,state.get('active_run'),'implement')
     require_retarget_reconciliation(store,state.get('active_run'))
     if workspaces.initial_profile_pending(state.get('active_run')):
         raise WorkflowError('Complete the verified initial worktree profile before implementation')
@@ -11362,6 +11637,7 @@ def assert_scope(store,state,tasks,tid,*,task_checkout=True,withdrawing=False):
         workspaces.require_task_checkout(store.source_root,baseline,progress.get('task_git_attempt',{}).get('commit'))
 
 def begin_task(store,payload):
+    workspaces.guard_project(store.root,'task admission')
     clarification_admission(store,payload['task_id'])
     # Standalone admission occurs once at the implementation boundary; controller leaves reuse the admitted profile.
     state=store.load();admission=execution_run(state['active_run']).get('admission') if state['active_run'] else admit_profile(store)
@@ -11369,6 +11645,7 @@ def begin_task(store,payload):
     with store.lock():
         text=store.text();state=store.load(text);task=resolve(parse(text),[payload['task_id']],'Prioritized Next Changes')[0]
         require_retarget_reconciliation(store,state['active_run'])
+        workspaces.guard_project(store.root,'task admission')
         require_external(task)
         if task['status']!='Ready':raise WorkflowError('Selected task has blocking questions')
         clarification_admission(store,task['id'])
@@ -12166,6 +12443,7 @@ def reconcile_check(store,payload):
 def prepare_check(store,payload, *, local_runner=None):
     with store.lock():
         text=store.text();state=store.load(text);task,check=get_check(store,state,payload);entry=state['task_progress'].get(task['id'])
+        workspaces.guard_project(store.root,'check preparation')
         if task.get('status')=='Blocked pending answers':processing_helper().guard_implementation_progress(store,task)
         if task.get('completed_contract') and not entry:
             completed = next(item for item in store.outcomes() if item['task_id']==task['id'] and item['disposition']=='completed')
@@ -12468,9 +12746,23 @@ def retained_local_check_deadline(store, origin, binding, attempt):
     if not attempt.get('local_launch') or not binding:
         return None
     path=local_check_deadline_path(attempt)
+    # The canonical receipt participates in the queue writer's read set.
+    # Older attempts have only this receipt. Never substitute different local bytes.
     try:
-        raw=read_check_artifact(store.root,path,LOCAL_CHECK_DEADLINE_LIMIT)
-    except (OSError,WorkflowError):
+        raw = read_check_artifact(store.root, path, LOCAL_CHECK_DEADLINE_LIMIT)
+    except (OSError, WorkflowError):
+        raw = None
+    if store.source_root != store.root:
+        try:
+            local = read_check_artifact(store.source_root, path, LOCAL_CHECK_DEADLINE_LIMIT)
+        except FileNotFoundError:
+            pass
+        except (OSError, WorkflowError) as error:
+            raise WorkflowError('The original local check deadline diagnostic changed') from error
+        else:
+            if local != raw:
+                raise WorkflowError('The original local check deadline diagnostic changed')
+    if raw is None:
         return None
     identity=local_check_deadline_identity(origin,binding['process_group'],attempt)
     if parse_local_check_deadline(raw,identity) is not None:
@@ -12486,13 +12778,20 @@ def persist_local_check_deadline(store, selection, attempt, process_group, repor
     document=parse_local_check_deadline(report,local_check_deadline_identity(origin,process_group,attempt))
     if document is None:
         return 'The original runner sent an incomplete or invalid deadline diagnostic.',None
-    try:
-        reference=local_check_output(store.root,local_check_deadline_path(attempt),document)
-    except FileExistsError:
-        reference=retained_local_check_deadline(store,origin,{'process_group':process_group},attempt)
-        return (None,reference) if reference else ('The retained deadline diagnostic differs from the original attempt.',None)
-    except (OSError,WorkflowError) as error:
-        return str(error),None
+    path = local_check_deadline_path(attempt)
+    encoded = dump(document).encode()
+    reference = {'path':path, 'sha256':digest(encoded)}
+    # Keep the canonical immutable copy even if the linked checkout disappears.
+    # A replay can finish a missing copy but cannot replace an existing file.
+    for root in dict.fromkeys((store.root, store.source_root)):
+        try:
+            try:
+                local_check_output(root, path, document)
+            except FileExistsError:
+                if read_check_artifact(root, path, LOCAL_CHECK_DEADLINE_LIMIT) != encoded:
+                    return 'The retained deadline diagnostic differs from the original attempt.',None
+        except (OSError,WorkflowError) as error:
+            return str(error),None
     return None,reference
 
 
@@ -12549,6 +12848,7 @@ def local_check_execution(argv,root,deadline,on_deadline):
     if seconds<=0:
         expire()
         raise WorkflowError('The local check execution deadline expired')
+    workspaces.guard_project(root,'validation launch')
     with subprocess.Popen(argv,cwd=root,env=local_check_runner_environment(),
                           stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.STDOUT) as child:
         try:
@@ -12760,6 +13060,40 @@ def local_wait_reference(observation, attempt, deadline):
     return reference
 
 
+def local_check_deadline_limit(store, check, recipe, profile):
+    """Only the admitted Python suite can opt into a longer local run."""
+    name = check['recipe_id']
+    default = 3600
+    if name != 'script-test-py':
+        return default
+    declared = profile.get('recipes', {}).get(name, {})
+    for spec in (declared, recipe):
+        if (spec.get('lane') != 'unit' or spec.get('argv') != ['npm', 'run', 'test:py']
+                or 'package.json' not in spec.get('input_paths', ())):
+            return default
+    expected = profile.get('inputs', {}).get('package.json')
+    if not expected:
+        return default
+    try:
+        raw = binding_path(store.source_root, 'package.json').read_bytes()
+        if digest(raw) != expected:
+            return default
+        command = json.loads(raw)['scripts']['test:py']
+    except (OSError, KeyError, TypeError, ValueError):
+        return default
+    if (isinstance(command, str) and command.strip()
+            and digest(command.encode()) == declared.get('command_digest') == recipe.get('command_digest')):
+        return 7200
+    return default
+
+
+def validate_local_check_window(remaining, reserve, limit):
+    if remaining > limit:
+        raise WorkflowError(f'The selected local check allows at most {limit} seconds including cleanup')
+    if type(reserve) not in {int,float} or not 0 < reserve < remaining:
+        raise WorkflowError('Supply local execution authorization and a deadline with a positive cleanup reserve')
+
+
 def run_check(store,payload):
     selection_keys={'task_id','check_id','action'}
     if (not isinstance(payload,dict) or not valid_id(payload.get('task_id'),'T')
@@ -12874,21 +13208,24 @@ def run_check(store,payload):
                                else 'Continue current task validation.'}
     local_check_selected(store,state,task,check)
     launch_plan=local_check_launch(store,state,check,recipe,snapshot,profile_path,profile_hash)
+    limit = local_check_deadline_limit(store, check, recipe, profile)
     launch_sha256=digest(dump({'run_id':store.run_id,**selection,'launch':launch_plan}).encode())
     if action=='inspect':
         return {**handoff,'status':'due','requirements':requirements,'launch_sha256':launch_sha256,
+                'max_deadline_seconds':limit,
                 'next_action':'Run this exact local check with a deadline and cleanup reserve.'}
     if 'expected_launch_sha256' in payload and payload['expected_launch_sha256']!=launch_sha256:
         raise WorkflowError('The inspected local check or its inputs changed before launch')
     deadline=check_runner_timestamp(payload['deadline_utc'])
     reserve=payload['cleanup_seconds']
     remaining=(deadline-datetime.now(timezone.utc)).total_seconds()
-    if (type(reserve) not in {int,float} or not 0<reserve<remaining<=3600
-            or not isinstance(payload['authorization'],str) or not payload['authorization'].strip()):
+    validate_local_check_window(remaining, reserve, limit)
+    if not isinstance(payload['authorization'],str) or not payload['authorization'].strip():
         raise WorkflowError('Supply local execution authorization and a deadline with a positive cleanup reserve')
     launch={'assertion':check['assertion'],'cheaper_evidence_insufficient':'An executed check supplies current task evidence.',
             'authorization':payload['authorization'],'project_root':str(store.source_root),
             'deadline_utc':payload['deadline_utc'],'cleanup_seconds':reserve,'execution_profile':'owned-local-check'}
+    workspaces.guard_project(store.root,'validation launch')
     child=subprocess.Popen([sys.executable,'-B',str(Path(__file__).resolve()),'_local-check-child'],
                            cwd=store.source_root,env=local_check_runner_environment(),start_new_session=True,
                            stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
@@ -13078,6 +13415,7 @@ def validate_task_checks(store,tid,state=None,check_id=None):
     state=state or store.load();task=validation_task(store,tid);entry=state['task_progress'].get(tid)
     if not entry or entry['stage'] not in {'implementing','awaiting-validation'}:raise WorkflowError('Task implementation/check progress is missing or blocked')
     assert_admission(store,state,tid)
+    guard_director_route(store,state.get('active_run'),'validate')
     for cid,slot in entry['checks'].items():
         if (check_id is None or cid==check_id) and pending_check_attempt(slot):
             raise WorkflowError('Required check has a pending attempt: '+cid)
@@ -13247,6 +13585,7 @@ def guard_reused_review_checks(store, frame, *, verify_candidate=False):
             review_check_evidence(store, frame['identity'], scope)
 
 def resume_task(store,payload):
+    workspaces.guard_project(store.root,'task resumption')
     if not isinstance(payload.get('resolution'),str) or not payload['resolution'].strip():raise WorkflowError('Explicit resumption requires the resolved condition and evidence')
     if workspaces.initial_profile_pending(store.load()['active_run']):
         raise WorkflowError('Complete the verified initial worktree profile before resuming a task')
@@ -14273,6 +14612,8 @@ def _hook_register(store,writes,ctx,chain_id):
 
 
 def hook_action(store,command,payload,*,private_delivery_provider=None,private_delivery_sink=None):
+    if command in {'hook-start','hook-prepare','hook-invoke'}:
+        workspaces.guard_project(store.root,'plugin invocation')
     if command in {'hook-start','hook-prepare','hook-invoke'} and workspaces.update_request(store.root):
         raise InstallationLockBusy('An update is draining the queue. Defer new plugin effects')
     if not isinstance(payload,dict):raise WorkflowError('Hook operations require a structured payload')
@@ -15822,7 +16163,7 @@ def guard_shared_project(store, *, include_canonical=False, ready=None):
             matches = [area for area in areas if requested == ready_director_route(home,area['id'],scope)]
             if (len(matches)==1 and {'preview','launch'} <= set(matches[0]['allowed_effects'])
                     and matches[0]['queue_id']==store.load()['run_registry']['queue_id']):
-                return True
+                return home
         choices = ', '.join(f"{area['id']} ({area['queue_id']})" for area in sorted(areas, key=lambda item: item['id']))
         raise WorkflowError(
             f'Director owns the default route for this shared folder: {choices}. '
@@ -15916,7 +16257,17 @@ def full_cycle_wave_preview(store, state, ledger):
         if not any(row['slot']==slot for row in active):
             generation = 1+len(ledger['slots'].get(str(slot),[]))
             openings.append({'slot':slot,'generation':generation,'worktree':str(wave_worker_path(store,slot,generation))})
-    for slot,row in zip(openings,selected):
+    # A retried task continues its failed slot lineage when that slot is open.
+    retry_slots={r['task_id']:int(slot) for slot,attempts in ledger['slots'].items() for r in attempts[-1:] if wave_retried(r)}
+    unplaced=[]
+    for row in selected:
+        opening=next((item for item in openings if item['slot']==retry_slots.get(row['id'])),None)
+        if opening:
+            openings.remove(opening)
+            row.update(opening)
+        else:
+            unplaced.append(row)
+    for slot,row in zip(openings,unplaced):
         row.update(slot)
     return {'run_id':run['id'],'head':head,'selected':selected,'held':held,
             'shared_context':{'base':run['workspace']['base_commit'],'revision':head,
@@ -16112,6 +16463,8 @@ def worker_handoff(store, payload):
         fields['record'].add('observation')
     if not isinstance(action, str) or set(payload) != fields.get(action):
         raise WorkflowError('Worker handoff requires an exact status, preview, assign, record or incorporate payload')
+    if action in ('assign','bind-worker','incorporate'):
+        workspaces.guard_project(store.root,'worker '+action)
     caller = store.source_root
     relative = '.skill-tree/history/worker-handoffs/' + store.run_id.lower() + '.json'
     path = store.owned(relative)
@@ -16589,6 +16942,8 @@ def dispatch_command(args):
         if args.direct_project and cmd not in routed_commands:
             raise WorkflowError('Direct project routing requires an applicable project queue operation')
         directed_request=cmd in {'intake','process','start'} and 'director_dispatch' in payload
+        if directed_request:
+            director_dispatch_helper().require_reviewed_dispatch(store,cmd,payload)
         if args.direct_project and directed_request:
             raise WorkflowError('Direct project routing conflicts with a Director dispatch envelope')
         if cmd in routed_commands and not args.direct_project and not directed_request:

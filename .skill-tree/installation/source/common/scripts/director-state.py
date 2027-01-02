@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from contextlib import nullcontext
+from datetime import datetime, timezone
 from copy import deepcopy
 import hashlib
 import importlib.util
@@ -18,9 +19,11 @@ import stat
 import subprocess
 import sys
 import unicodedata
+from time import monotonic
 
 
-RUN_COMMANDS = {'run-start', 'run-status', 'run-dispatch', 'run-pause', 'run-resume', 'run-cancel', 'run-release-child', 'run-set-workers',
+PROJECT_PAUSE_COMMANDS = {'project-pause', 'project-pause-status', 'project-pause-ack', 'project-resume-preview', 'project-resume'}
+RUN_COMMANDS = PROJECT_PAUSE_COMMANDS | {'run-start', 'run-status', 'run-dispatch', 'run-pause', 'run-resume', 'run-cancel', 'run-release-child', 'run-set-workers',
                 'run-complete-assignment', 'run-supervise', 'run-advance-all', 'verify-intake',
                 'decide-open', 'decide-answer'}
 RUN_PATH = re.compile(r'\.skill-tree/director/runs/dr-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.json\Z')
@@ -454,6 +457,161 @@ def director_workspace(root):
     if root.name == LEGACY_DIRECTOR_HOME.name:
         return root.parent
     return None
+
+
+OWNER_RULES = '.skill-tree-owner.json'
+RULE_EFFECTS = WRITE_EFFECTS | {'answer', 'merge', 'direct', 'resume', 'release', 'pr'}
+
+
+class RuleConflict(ValueError):
+    pass
+
+
+def _rule_root(root):
+    root = Path(root).absolute()
+    _require(root.resolve(strict=True) == root and root.is_dir(), 'Use a canonical Director root')
+    workspace = director_workspace(root)
+    if workspace:
+        descriptor, _ = _read(root, 'workspace.json')
+        _require(descriptor['schema'] == 1 and descriptor['kind'] == 'director-workspace',
+                 'Verify the installed Director workspace')
+    else:
+        workspace = root
+    marker = workspace / '.git'
+    _require(not marker.is_symlink(), 'Ambiguous Git root')
+    if marker.is_file():
+        _, _, owner = _inspect_git_owner(workspace)
+        canonical = Path(owner['root'])
+        _require(canonical != workspace and canonical.resolve(strict=True) == canonical, 'Ambiguous linked root')
+        WS.linked_registration(canonical, workspace)
+        return canonical
+    _require(not marker.exists() or marker.is_dir(), 'Invalid Git marker')
+    return workspace
+
+
+def _rule_fields(pairs):
+    result = dict(pairs)
+    _require(len(result) == len(pairs), 'Duplicate rule field')
+    return result
+
+
+def _rule_limits(item, parent):
+    fields = {k: _tokens(item[k], k) for k in ('eligible', 'exclude', 'prohibit') if k in item}
+    _require(all(len(token) <= 64 for values in fields.values() for token in values)
+             and set(fields.get('prohibit', [])) <= RULE_EFFECTS, 'Invalid rule value')
+    if set(fields.get('eligible', [])) & (set(fields.get('exclude', [])) | set(parent.get('exclude', []))):
+        raise RuleConflict()
+    result = {k: sorted(set(parent.get(k, [])) | set(fields.get(k, []))) for k in ('exclude', 'prohibit')}
+    if 'eligible' in parent or 'eligible' in fields:
+        allowed = set(parent.get('eligible', fields.get('eligible', [])))
+        result['eligible'] = sorted(allowed.intersection(fields.get('eligible', allowed)) - set(result['exclude']))
+    return result
+
+
+def _normalize_rules(data, selected):
+    fields = {'eligible', 'exclude', 'prohibit'}
+    _object(data, {'schema'}, fields | {'style', 'projects'})
+    _require(type(data['schema']) is int and data['schema'] == 1 and isinstance(data.get('projects', {}), dict)
+             and data.get('style', 'standard') in ('standard', 'compact', 'detailed'), 'Invalid owner rules')
+    defaults = _rule_limits(data, {})
+    projects = {}
+    for name, project in data.get('projects', {}).items():
+        _require(_token(name) and len(name) <= 64 and isinstance(project, dict)
+                 and isinstance(project.get('branches', {}), dict), 'Invalid project')
+        _object(project, set(), fields | {'branches'})
+        limits = _rule_limits(project, defaults)
+        branches = {}
+        for branch, rule in project.get('branches', {}).items():
+            _require(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._/-]{0,199}', branch) and '..' not in branch
+                     and all(part and not part.startswith('.') and not part.endswith(('.', '.lock'))
+                             for part in branch.split('/')), 'Invalid branch')
+            _object(rule, set(), fields)
+            branches[branch] = _rule_limits(rule, limits)
+        if name in selected:
+            projects[name] = {**limits, 'branches': branches}
+    return dict(schema=1, style=data.get('style', 'standard'), defaults=defaults, projects=projects,
+                selected=sorted(selected))
+
+
+def owner_rules(root, selected, expected=None):
+    """Read optional workspace preferences without trusting child paths or granting effects."""
+    result = {'source': OWNER_RULES, 'sha256': None, 'status': 'unavailable'}
+    try:
+        directory = _rule_root(root)
+        path = directory / OWNER_RULES
+        try:
+            before = path.lstat()
+        except FileNotFoundError:
+            return {**result, 'status': 'absent' if expected is None else 'changed'}
+        if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
+            return result
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as stream:
+            if not os.path.samestat(before, os.fstat(stream.fileno())):
+                return {**result, 'status': 'changed'}
+            raw = stream.read(32769)
+        after = path.lstat()
+        if (not os.path.samestat(before, after) or before.st_ctime_ns != after.st_ctime_ns
+                or before.st_size != after.st_size):
+            return {**result, 'status': 'changed'}
+    except (ValueError, KeyError, TypeError, OSError, AttributeError, subprocess.TimeoutExpired):
+        return result
+    if len(raw) > 32768:
+        return {**result, 'status': 'malformed'}
+    result['sha256'] = hashlib.sha256(raw).hexdigest()
+    if expected is not None and result['sha256'] != expected:
+        return {**result, 'status': 'changed'}
+    try:
+        data = json.loads(raw.decode('utf-8'), object_pairs_hook=_rule_fields)
+        return {**result, **_normalize_rules(data, selected), 'status': 'current'}
+    except RuleConflict:
+        return {**result, 'status': 'contradictory'}
+    except (ValueError, TypeError, RecursionError):
+        return {**result, 'status': 'malformed'}
+
+
+def restrict_actors(rules, project, branch, effect, eligible):
+    """Apply preferences only after repository, host and explicit authority checks."""
+    if rules['status'] == 'absent':
+        return list(eligible)
+    if rules['status'] != 'current' or project not in rules['selected'] or effect not in RULE_EFFECTS:
+        return []
+    limits = rules['projects'].get(project, rules['defaults'])
+    branches = limits.get('branches', {})
+    if branches and not branch:
+        return []
+    limits = branches.get(branch, limits)
+    if effect in limits['prohibit']:
+        return []
+    return [actor for actor in eligible if actor not in limits['exclude']
+            and ('eligible' not in limits or actor in limits['eligible'])]
+
+
+def require_ready_review(home, checkout, project, ids, grant, request, *, group=None):
+    """Repeat the registered comparison using the actual assignment, grant and queue."""
+    _require(isinstance(request, dict) and request.get('project_id') == project
+             and request.get('route', 'director') == 'director' and request.get('operation') == 'skill-tree-full-cycle'
+             and isinstance(request.get('executor_review'), dict) and set(request.get('task_ids', [])) == set(ids),
+             'Supply the current project-route executor review request')
+    if group:
+        _require(request['task_ids']==ids and group['ordered_roots']==ids,'Restore the reviewed group order')
+    authority = request['executor_review'].get('authority', {})
+    _require(isinstance(authority, dict) and all(authority.get(k) == grant[k] for k in ('pr','merge','owner_instruction')),
+             'Bind the executor review to the original owner grant')
+    registry, _ = _read(home, REGISTRY)
+    bindings, _ = _read(home, BINDINGS)
+    area = registry['areas'][project]
+    queue = bindings['queues'][area['queue_id']]
+    _require(queue['root'] == str(checkout) and registry['director_id'] == bindings['director_id']
+             and area['scope'] == '.' and area['role'] != 'source-maintenance', 'Refresh the registered assignment')
+    product = {**area, 'id':project, 'state':'available', 'checkout':str(checkout)}
+    router = WF.owned_module('execution_route', Path(__file__).with_name('director-project-routing.py'))
+    from types import SimpleNamespace
+    result = router.preview(SimpleNamespace(**globals()), home, director_workspace(home) or home,
+                            {}, {}, [product], request)
+    review = result.get('executor_review', {})
+    _require(result.get('status') == 'reviewed' and result['target_branch'] == grant['target_branch']
+             and review.get('verdict') in ('go','warning'), 'Correct the blocking executor review before dispatch')
+    return review
 
 
 def _validate_scope_paths(areas, observed, service=None):
@@ -971,11 +1129,273 @@ try {
 """
 
 
+DISCOVERY_EXCLUDED = {'node_modules','vendor','dist','build','target','library','temp','packages','__pycache__'}
+
+
+def _destination_git(path, deadline, *args):
+    remaining = deadline - monotonic()
+    _require(remaining > 0, 'Workspace discovery budget exhausted')
+    env = dict(WS.local_git_environment(),GIT_ALLOW_PROTOCOL='',GIT_NO_LAZY_FETCH='1',GIT_OPTIONAL_LOCKS='0',
+               GIT_TERMINAL_PROMPT='0',GIT_NO_REPLACE_OBJECTS='1')
+    result = subprocess.run(['git','-C',str(path),'-c','core.fsmonitor=false',*args],
+                            env=env,capture_output=True,timeout=min(remaining,1.0))
+    _require(result.returncode==0 and len(result.stdout)<=65536, 'Local Git evidence unavailable')
+    return os.fsdecode(result.stdout).strip()
+
+
+def _destination_root(workspace, path):
+    return (path==workspace or path.parent==workspace and not path.name.startswith('.')
+            and path.name.casefold() not in DISCOVERY_EXCLUDED)
+
+
+def _git_pointer(path):
+    info = path.lstat()
+    _require(stat.S_ISREG(info.st_mode) and info.st_size<=4096,'Invalid worktree link')
+    with os.fdopen(os.open(path,os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK),'rb') as stream:
+        _require(os.path.samestat(info,os.fstat(stream.fileno())),'Worktree pointer changed')
+        data = stream.read(4097)
+    _require(len(data)==info.st_size,'Worktree pointer changed')
+    return data.decode().strip()
+
+
+def destination_identity(workspace, path, registry, bindings, deadline=None):
+    """Match physical ownership before treating a similar checkout as registered."""
+    deadline = monotonic()+3 if deadline is None else deadline
+    owners = (bindings or {}).get('queues',{})
+    areas = (registry or {}).get('areas',{})
+    known = {Path(value['git_common_dir']):key for key,value in owners.items()}
+    roots = {Path(value['root']) for value in owners.values()}
+    _require(path.is_absolute() and (_destination_root(workspace,path) or path in roots)
+             and path.resolve(strict=True)==path and path.is_dir(), 'Select an exact workspace destination')
+    marker = path/'.git'
+    _require(not marker.is_symlink(),'Unsupported repository marker')
+    common = marker
+    if marker.is_file():
+        line = _git_pointer(marker)
+        _require(line.startswith('gitdir: '),'Invalid worktree link')
+        slot = path/line[8:]
+        common = slot.parent.parent
+        _require(common.name=='.git' and slot.parent.name=='worktrees'
+                 and (common in known or _destination_root(workspace,common.parent))
+                 and slot.resolve(strict=True)==slot and _git_pointer(slot/'commondir')=='../..'
+                 and _git_pointer(slot/'gitdir')==str(marker),
+                 'Unverified worktree link')
+    _require(common.is_dir() and not (common/'commondir').exists() and not (common/'objects').is_symlink()
+             and not (common/'objects/info/alternates').exists(), 'Unverified Git directory')
+    layout = _destination_git(path,deadline,'rev-parse','--path-format=absolute','--show-toplevel','--git-common-dir','HEAD')
+    _require(layout.splitlines()[:2]==[str(path),str(common)] and len(layout.splitlines())==3,
+             'Repository root differs from the destination')
+    head = layout.splitlines()[2]
+    _require(re.fullmatch(r'[0-9a-f]{40}|[0-9a-f]{64}',head),'Missing local commit')
+    identity = hashlib.sha256(_destination_git(path,deadline,'rev-list','--max-parents=0',head).encode()).hexdigest()
+    info = common.stat()
+    key = known.get(common)
+    matches = [area for area in areas.values() if area['queue_id']==key]
+    if key:
+        owner = owners[key]
+        _require(matches and all(area['repo_id']==identity for area in matches)
+                 and (owner['device'],owner['inode'])==(info.st_dev,info.st_ino),'Restore the registered identity')
+    else:
+        _require(not any(area['queue_id'] not in owners for area in areas.values())
+                 and path not in roots and not any((o['device'],o['inode'])==(info.st_dev,info.st_ino)
+                                                   for o in owners.values()),'Review incomplete registration')
+    return dict(queue_id=key,head=head,identity=_digest([str(path),str(common),info.st_dev,info.st_ino,identity,head]))
+
+
+def workspace_registration(workspace, registry, bindings, now):
+    result = dict(coverage='bounded',unknown=0,warnings=[],scope='root-and-immediate-projects',
+                  max_entries=128,max_repositories=24,window_seconds=86400,observed=0)
+    if workspace is None:
+        return dict(result,coverage='unknown',unknown=1)
+    deadline = monotonic()+4
+    candidates = [workspace]
+    try:
+        with os.scandir(workspace) as entries:
+            for index,entry in enumerate(entries):
+                if index>=result['max_entries'] or monotonic()>=deadline:
+                    result['coverage']='partial'
+                    break
+                path = Path(entry.path)
+                if _destination_root(workspace,path) and entry.is_dir(follow_symlinks=False):
+                    candidates.append(path)
+    except OSError:
+        result['unknown']+=1
+    count = 0
+    for path in sorted(candidates):
+        if count>=result['max_repositories'] or monotonic()>=deadline:
+            result['coverage']='partial'
+            break
+        try:
+            try:
+                (path/'.git').lstat()
+            except FileNotFoundError:
+                continue
+            count+=1
+            item = destination_identity(workspace,path,registry,bindings,deadline)
+            if item['queue_id']:
+                result['observed']+=1
+                continue
+            stamp = int(_destination_git(path,deadline,'log','-1','--no-show-signature','--format=%ct',item['head'],'--'))
+            age = now.timestamp()-stamp
+            _require(age>=0,'Check local clock')
+            result['observed']+=1
+            if age<=result['window_seconds']:
+                name = '.' if path==workspace else path.name
+                if not re.fullmatch(r'[a-zA-Z0-9_.-]{1,80}',name):
+                    name = 'repository-'+item['identity'][:12]
+                result['warnings'].append(dict(destination=name,head=item['head'][:12],committed_at=stamp,
+                                               action='project-preview',reason='unregistered-recent-commit'))
+        except (ValueError,TypeError,KeyError,OSError,RuntimeError,subprocess.TimeoutExpired):
+            result['unknown']+=1
+    if result['unknown']:
+        result['coverage']='partial'
+    return result
+
+
+def owner_summary(status, questions, selection, projects, reviews, gaps):
+    blockers = {}
+    for item in status['blockers']:
+        blockers.setdefault(item['responsibility'],[]).append(item)
+    rows = [item for item in questions['questions'] if item['owner_action']]
+    if questions['style']!='detailed':
+        rows = [{key:value for key,value in item.items() if key in
+                 ('issue','question_id','project','assignment_id','state','blocked_action','deadline','recipient')}
+                for item in rows]
+    warnings = [warning for project in projects for warning in project.get('route_warnings',[])]
+    for parent in status['parents']:
+        if parent['stalled']:
+            warnings.append(dict(kind='stalled-parent',run=parent['director_run_id']))
+    for queue in status['project_work']:
+        for run in queue['runs']:
+            if run['audit_coverage']!='director-assignment':
+                warnings.append(dict(kind=run['audit_coverage'],run=run['run_id']))
+        if queue.get('total_runs',0)>len(queue['runs']):
+            gaps.append('older-route-history')
+    if questions['coverage']!='current':
+        gaps.append('question-evidence')
+    registration = status.get('registration',dict(coverage='unknown',warnings=[]))
+    if registration['coverage']!='bounded':
+        gaps.append('workspace-registration')
+    if status['owner_rules']['status'] not in ('absent','current'):
+        gaps.append('owner-rules')
+    return dict(style=questions['style'],coverage='partial' if gaps else 'current',gaps=sorted(set(gaps)),
+                questions=dict(operation='skill-tree-director-decide',command='questions',input=selection,
+                               coverage=questions['coverage'],owner_count=questions['owner_count']),
+                owner_actions=dict(questions=rows,reviews=reviews),blockers=blockers,
+                parallel=[dict(row,areas=project['areas']) for project in projects if project['state']=='observed'
+                          for row in project.get('active',[]) if not row.get('stop_reason') and not row.get('route_held')
+                          and row.get('phase') not in ('blocked','paused','completed')],
+                projects=projects,parents=status['parents'],route_warnings=warnings,registration=registration,
+                reconciliation=status.get('reconciliation',dict(coverage='not-requested')))
+
+
+def owner_source(root, run):
+    source = WF.Store(root,run_id=run['id'])
+    WS.ensure_workspace(source,run)
+    return source
+
+
+def owner_status(director, payload):
+    _object(payload,set(),{'area_ids','observations','reconcile'})
+    registry,bindings,revision = director._load()
+    _require(registry,'Register Director areas before reading owner status')
+    selection = {k:payload[k] for k in ('area_ids',) if k in payload}
+    areas = registry['areas']
+    selected = _tokens(selection['area_ids'],'Status areas') if selection else sorted(
+        name for name,area in areas.items() if 'status' in area['allowed_effects'])
+    _require(all(name in areas and 'status' in areas[name]['allowed_effects'] for name in selected),
+             'Select only visible status areas')
+    observations = payload.get('observations',{})
+    _require(isinstance(observations,dict) and all(WF.valid_id(key,'WR') for key in observations),
+             'Key provider observations by the original run ID')
+    what = WF.owned_module('director_owner_next',Path(__file__).with_name('whats-next.py'))
+    pr = WF.owned_module('director_owner_review',Path(__file__).with_name('pr-review-state.py'))
+    def parents():
+        return {p.name:WF.file_hash(_safe_path(director.root,'.skill-tree/director/runs/'+p.name))
+                for p in _safe_path(director.root,'.skill-tree/director/runs').glob('dr-*.json')}
+    original = parents()
+    rules = owner_rules(director.root,selected)
+    now = datetime.now(timezone.utc)
+    queues = {}
+    for name in selected:
+        area = areas[name]
+        if area['scope']=='.' and area['role']!='source-maintenance':
+            queues.setdefault(area['queue_id'],[]).append(name)
+    projects,reviews,gaps,checks = [],[],[],[]
+    for queue_id,names in queues.items():
+        row = dict(areas=names,queue_id=queue_id,state='unavailable')
+        projects.append(row)
+        try:
+            binding = bindings['queues'][queue_id]
+            root = Path(binding['root'])
+            queue,repo,owner = _inspect_owner(root)
+            _require((queue,owner)==(queue_id,binding) and all(areas[n]['repo_id']==repo for n in names),
+                     'Refresh project identity')
+            store = WF.Store(root,route_queue=False,neutral=True)
+            _,stamp = WF.force_process_snapshot(store)
+            pause = WS.project_pause(root)
+            state = store.load()
+            _require(state['run_registry']['queue_id']==queue_id,'Refresh canonical queue')
+            view = what.owner_queue(store)
+            checks.append((store,stamp,pause))
+            if pause:
+                view.update(next=None,frontier=None,pause={k:pause.get(k) for k in ('generation','reason','phase')})
+            row.update(view,state='paused' if pause else 'observed',route_warnings=[])
+            for current in row['active']:
+                run = state['run_registry']['runs'].get(current.get('run_id'))
+                if not pause and run and (run.get('director_route') or run.get('director_ready')):
+                    try:
+                        WF.guard_director_route(owner_source(root,run),run,'implement')
+                    except (ValueError,TypeError,KeyError,AttributeError,OSError,subprocess.TimeoutExpired):
+                        row['route_warnings'].append(dict(kind='verify-current-route',run=run['id']))
+                        current['route_held'] = True
+                        current['next_action'] = 'Review the current Director route'
+                        row['next'] = dict(action='review-route',run=run['id'])
+            runs = state['run_registry']['runs']
+            for rid,run in runs.items():
+                delivery = run.get('delivery',{})
+                if pause or delivery.get('status')!='pr-ready':
+                    continue
+                try:
+                    path = delivery['publication']
+                    match = re.fullmatch(r'\.skill-tree/history/publications/pub-([0-9a-f]{32})\.json',path)
+                    _require(match,'Verify the publication identity')
+                    record,sha = _read(root,path)
+                    _require(record['publication_id']==match[1],'Verify the retained publication')
+                    _require(not any(item.get('run_id')==rid and item.get('route_held') for item in row['active']),
+                             'Review the current Director route')
+                    source = owner_source(root,run)
+                    WF.guard_director_route(source,run,'publish',target=record['identity']['target_branch'])
+                    link = pr.owner_review(root,run,record,observations[rid],now,source=source)
+                    _require(_read(root,path)[1]==sha,'Refresh the changed publication')
+                    reviews.append(dict(link,areas=names,run_id=rid))
+                except (ValueError,TypeError,KeyError,AttributeError,OSError,subprocess.TimeoutExpired):
+                    gaps.append('pr-evidence-'+names[0])
+        except (ValueError,TypeError,KeyError,AttributeError,OSError,subprocess.TimeoutExpired):
+            gaps.append('project-'+names[0])
+    request = dict(area_ids=selected,workspace_discovery=False)
+    if 'reconcile' in payload:
+        _require(isinstance(payload['reconcile'],dict) and not payload['reconcile'].get('refresh'),
+                 'Use retained evidence or an explicit snapshot for the owner report')
+        request.update(reconcile=payload['reconcile'],workspace_discovery=False)
+    status = director.status(request)
+    if not selection:
+        status['registration'] = workspace_registration(director_workspace(director.root),registry,bindings,now)
+    questions = _run_helper(director,'questions',selection)
+    for store,stamp,pause in checks:
+        _require(WF.force_process_snapshot(store)[1]==stamp and WS.project_pause(store.root)==pause,
+                 'Refresh the changed project snapshot')
+    _require(director._load()[2]==revision and original==parents() and rules==owner_rules(director.root,selected),
+             'Refresh the changed workspace snapshot')
+    return owner_summary(status,questions,selection,projects,reviews,gaps)
+
+
 class DirectorRegistry:
     """Keep portable declarations and machine-local queue bindings in the parent writer."""
 
     def __init__(self, root):
-        self.root = Path(root).resolve()
+        self.rules_root = Path(root).absolute()
+        self.root = self.rules_root.resolve()
         self.store = DirectorStore(self.root, route_queue=False, neutral=True)
 
     def _load(self):
@@ -1189,6 +1609,47 @@ class DirectorRegistry:
                 area['routing']['status'] = 'verified'
         return {'director_id': payload['director_id'], 'prepared_preview_sha256': prepared, 'areas': areas}
 
+    def pause_scope(self, project_id):
+        registry, bindings, _ = self._load()
+        area = (registry or {}).get('areas',{}).get(project_id)
+        _require(area and area['scope']=='.' and area['role']!='source-maintenance'
+                 and {'status','preview','launch'} <= set(area['allowed_effects']),
+                 'Select the exact registered whole project with status, preview and launch authority')
+        checkout = _objective_helper()._child_root(registry,bindings,project_id)
+        store = WF.Store(checkout,neutral=True)
+        _require(store.root==checkout and WS.repo_id(checkout)==area['repo_id']
+                 and WS.runtime(checkout)['queue_id']==area['queue_id'], 'Reconcile the registered project identity')
+        return store, dict(project_id=project_id,queue_id=area['queue_id'],repo_id=area['repo_id'])
+
+    def pause_parents(self, queue_id):
+        parents = {}
+        for file in sorted(_safe_path(self.root,'.skill-tree/director/runs').glob('dr-*.json')):
+            state,sha = _read(self.root,file.relative_to(self.root).as_posix())
+            for assignment,row in state['assignments'].items():
+                start = row['dispatches'].get('start',{})
+                if start.get('route',{}).get('identity',{}).get('queue_id')!=queue_id:
+                    continue
+                rid = (start.get('result') or {}).get('id')
+                if rid:
+                    _require(rid not in parents,'Reconcile competing parent assignments')
+                    parents[rid] = dict(phase=state['phase'],parent=state['director_run_id'],
+                                        assignment=assignment,sha256=sha)
+        return parents
+
+    def pause_agents(self, queue_id):
+        agents = {}
+        for file in sorted(_safe_path(self.root,'.skill-tree/director/runs').glob('dr-*.json')):
+            state,_ = _read(self.root,file.relative_to(self.root).as_posix())
+            for key,unit in state.get('supervision',{}).get('units',{}).items():
+                row = unit['attempts'][str(unit['current_generation'])]
+                launch = state['assignments'][unit['assignment_id']]['dispatches']['start']
+                if launch.get('route',{}).get('identity',{}).get('queue_id')==queue_id:
+                    agents[state['director_run_id']+'/'+key] = dict(role=unit['role'],actor=row['actor_id'],
+                        generation=row['generation'],run_id=unit['child_run_id'],checkpoint=_digest(row),
+                        terminal=row['status'] in ('stopped','completed'),
+                        task_id=unit['task_id'],parent_phase=state['phase'])
+        return agents
+
     def _refresh_project(self, project_id, *, receipt_recovery=False):
         _require(_token(project_id), 'Select an exact registered project for profile refresh')
         registry, bindings, hashes = self._load()
@@ -1400,10 +1861,27 @@ class DirectorRegistry:
     def status(self, payload=None):
         """Project current areas and explicit assignment references without taking any writer lock."""
         payload = {} if payload is None else payload
-        _object(payload, set(), {'assignments', 'project_work', 'area_ids'})
+        _object(payload, set(), {'assignments', 'project_work', 'area_ids', 'activity', 'reconcile', 'owner_rules_sha256', 'workspace_discovery'})
+        _require('owner_rules_sha256' not in payload or _sha(payload['owner_rules_sha256']), 'Use the previous rules digest')
+        activity = _activity_options(payload.get('activity', {}))
         requests = payload.get('assignments', [])
         _require(isinstance(requests, list), 'Assignments require an exact list')
         registry, bindings, _ = self._load()
+        scan = payload.get('workspace_discovery',not {'project_work','area_ids','assignments','reconcile'} & payload.keys())
+        _require(type(scan) is bool and (not scan or not {'project_work','assignments','reconcile'} & payload.keys()),
+                 'Use discovery only for workspace status')
+        if scan and 'area_ids' in payload:
+            expected = {key for key,item in (registry or {}).get('areas',{}).items()
+                        if item['scope']=='.' and item['role']!='source-maintenance' and 'status' in item['allowed_effects']}
+            _require(set(_tokens(payload['area_ids'],'Status area IDs'))==expected,'Select the whole workspace')
+        workspace = director_workspace(self.root)
+        registration = {}
+        if scan and workspace is not None:
+            now = _utc(activity['now'])
+            _require(now is not None,'Select a valid workspace observation time')
+            registration['registration'] = workspace_registration(workspace,registry,bindings,now)
+            if not registry:
+                return dict(registration,schema=1,areas=[],assignments=[],parents=[],blockers=[],status='unregistered')
         _require(registry is not None, 'Register Director areas before requesting status')
         areas = registry['areas']
         owners = (bindings or {}).get('queues', {})
@@ -1457,14 +1935,68 @@ class DirectorRegistry:
             if shared:
                 projection['overlapping_resource_assignments'] = shared
                 projection['prerequisites'].append('assignment-resource-overlap')
-        return {
+        visible = {area['queue_id'] for area in areas.values() if 'status' in area['allowed_effects'] and area['scope']=='.'}
+        extra = {'blockers':[entry for key, queue in queues.items() if key in visible
+                             for entry in queue_blockers(queue,activity['now'])]}
+        if 'reconcile' in payload:
+            from types import SimpleNamespace
+            audit = WF.owned_module('project_audit', Path(__file__).with_name('director-workspace-audit.py'))
+            extra['reconciliation'] = audit.reconcile(SimpleNamespace(**globals()), self, registry,
+                                                       list(areas.values()), bindings, payload['reconcile'])
+        return {**extra, **registration,
             'schema': 1, 'director_id': registry['director_id'], 'registry_revision': registry['revision'],
             'areas': result_areas, 'assignments': projections, 'resource_holders': resources,
+            'owner_rules': owner_rules(self.rules_root, [name for name, item in areas.items() if 'status' in item['allowed_effects']],
+                                       payload.get('owner_rules_sha256')),
+            'parents': self._parent_activity({**registry, 'areas': areas}, queues, activity),
             'project_work': self._project_work({**registry, 'areas':areas}, queues, payload.get('project_work')),
             'available_independent': [entry['id'] for entry in projections
                                       if entry['state'] == 'ready' and not entry['prerequisites']],
             'role_profiles': _role_profiles(areas, queues),
         }
+
+    def _parent_activity(self, registry, queues, options, focus=None):
+        directory = '.skill-tree/director/runs'
+        paths = sorted(_safe_path(self.root, directory).glob('dr-*.json'))
+        if not paths:
+            return []
+        rows = []
+        plans = _plan_helper(self)
+        for path in paths:
+            if focus and path.stem != focus.lower():
+                continue
+            try:
+                parent, sha = _read(self.root, f'{directory}/{path.name}')
+                rid = parent['director_run_id']
+                if (parent.get('schema') != 1 or not WF.valid_id(rid, 'DR') or path.stem != rid.lower()
+                        or parent['director_id'] != registry['director_id']
+                        or parent['phase'] not in {'running', 'paused', 'cancelled', 'completed'}):
+                    continue
+                plan, digest = plans.frozen({k: parent[k] for k in ('objective_id', 'plan_id', 'plan_revision')})
+                if digest != parent['plan_sha256']:
+                    continue
+                specs = {s['id']: s for s in plan['assignments'] if s['id'] in parent['assignments']}
+                if not specs or specs.keys() != parent['assignments'].keys():
+                    continue
+                if any(not _activity_area(registry['areas'].get(s['area']['id']), s['area']) for s in specs.values()):
+                    continue
+                times, pending = [], {}
+                for name, spec in specs.items():
+                    state = parent['assignments'][name]
+                    qid = spec['area']['queue_id']
+                    start = state['dispatches'].get('start')
+                    if start:
+                        times.append(_child_progress(queues.get(qid), parent, name, start, qid))
+                    elif not state.get('completed'):
+                        pending[name] = spec
+                eligibility = None
+                if options.get('preview') and parent['phase'] == 'running':
+                    eligibility = _eligible_work(self, parent, sha, pending, queues)
+                if WF.file_hash(path) == sha:
+                    rows.append(_assess_parent(parent, options, children=times, eligibility=eligibility))
+            except (ValueError, KeyError, TypeError, AttributeError, OSError, subprocess.TimeoutExpired):
+                continue
+        return rows
 
     def _project_work(self, registry, queues, selection):
         whole = {area['id']: area for area in registry['areas'].values()
@@ -1541,7 +2073,7 @@ class DirectorRegistry:
                 parent_id = parent['director_run_id']
                 if (parent['schema'] != 1 or not WF.valid_id(parent_id, 'DR') or path.stem != parent_id.lower()
                         or parent['director_id'] != registry['director_id']
-                        or parent['phase'] not in {'running', 'paused', 'cancelled'}):
+                        or parent['phase'] not in {'running', 'paused', 'cancelled', 'completed'}):
                     continue
                 matching = [(name, start) for name, state in parent['assignments'].items()
                             if (start := state['dispatches'].get('start', {})).get('status') == 'recorded'
@@ -1597,6 +2129,8 @@ class DirectorRegistry:
             prerequisites.append(status + '-child-reference')
         if status == 'blocked':
             prerequisites.append('recorded-child-stop')
+            if run and run.get('current_task_id') == child.get('task_id'):
+                projection['blocker'] = WF.run_blocker(run)
         holders = {resource: [owner for owner in resources.get(resource, [])
                               if (owner['queue_id'], owner['run_id']) != (area['queue_id'], child['run_id'])]
                    for resource in request.get('resources', [])}
@@ -1662,6 +2196,170 @@ def _dirty_paths(root):
 
 def _overlap(first, second):
     return first.is_relative_to(second) or second.is_relative_to(first)
+
+
+PARENT_EVENTS = {'run-started', 'run-paused', 'run-resumed', 'run-cancelled', 'workers-changed',
+              'implement-all-frontier', 'child-released', 'dispatch-prepared', 'dispatch-invoking',
+              'dispatch-recorded', 'dispatch-failed', 'question-prepared', 'question-held', 'question-proposed', 'answer-recorded',
+              'answer-delivered', 'question-failed', 'assignment-completed', 'queue-effects-completed',
+              'batch-queue-effects-completed', 'batch-run-completed', 'run-completed'}
+PARENT_EVENTS.update('supervision-' + name for name in (
+    'assign', 'pickup', 'heartbeat', 'progress', 'wait', 'recover', 'submit', 'stalled'))
+
+
+def _utc(value):
+    if not isinstance(value, str) or len(value) > 40:
+        return None
+    try:
+        instant = datetime.fromisoformat(value.replace('Z', '+00:00'))
+        return instant.astimezone(timezone.utc) if instant.tzinfo else None
+    except (ValueError, OverflowError):
+        return None
+
+
+def _activity_options(options):
+    _object(options, set(), {'now', 'threshold_seconds', 'previous'})
+    threshold = options.get('threshold_seconds', 1800)
+    _require(type(threshold) is int and threshold > 0, 'Use a positive idle threshold in seconds')
+    _require(isinstance(options.get('previous', {}), dict), 'Previous observations must be keyed by run')
+    return {'now': WF.now(), 'threshold_seconds': threshold, 'preview': bool(options), **options}
+
+
+def _assess_parent(parent, options, *, children=(), eligibility=None):
+    """Report observed silence separately from continuously available work."""
+    rid, phase = parent['director_run_id'], parent['phase']
+    now = _utc(options['now'])
+    threshold = options['threshold_seconds']
+    timeline = parent.get('timeline') or []
+    complete = bool(timeline and timeline[0].get('event') == 'run-started' and now)
+    marks, latest = [], None
+    for index, row in enumerate(timeline, 1):
+        instant = _utc(row.get('recorded_at'))
+        if (not instant or row.get('sequence') != index or row.get('event') not in PARENT_EVENTS
+                or (latest and instant < latest) or (now and instant > now)):
+            complete = False
+            continue
+        latest = instant
+        if row['event'] not in {'supervision-heartbeat', 'supervision-stalled'}:
+            marks.append((instant, row['event']))
+    for child in children:
+        if child is None:
+            complete = False
+        else:
+            marks.append((child, 'child-checkpoint'))
+    policy = parent.get('supervision', {})
+    units = policy.get('units')
+    workers = 'inactive' if isinstance(units, dict) else 'unknown'
+    for unit in (units or {}).values():
+        attempt = unit['attempts'][str(unit['current_generation'])]
+        status = attempt['status']
+        if status in ('completed', 'released'):
+            continue
+        heartbeat = _utc(attempt.get('last_heartbeat_at'))
+        progress = _utc(attempt.get('last_progress_at'))
+        if status == 'running' and heartbeat and progress and now and max(heartbeat, progress) <= now:
+            marks.append((progress, 'worker-progress'))
+            if (now - heartbeat).total_seconds() < policy.get('heartbeat_timeout_seconds', threshold):
+                workers = 'active'
+                continue
+        if workers != 'active':
+            workers = 'unknown'
+    if workers == 'inactive' and any(a.get('dispatches', {}).get('start') and not a.get('completed')
+                                     for a in parent['assignments'].values()):
+        workers = 'unknown'
+    last, event = max(marks, key=lambda x: x[0]) if marks else (None, None)
+    age = int((now - last).total_seconds()) if complete and last and now >= last else None
+    row = {'director_run_id': rid, 'phase': phase, 'assignments': len(parent['assignments']),
+           'audit': {'director_run_id': rid, 'selections': []}, 'last_event': event,
+           'last_at': last.isoformat() if last else None, 'age_seconds': age,
+           'coverage': 'observed' if age is not None else 'unknown', 'workers': workers,
+           'stalled': phase == 'running' and age is not None and age >= threshold,
+           'eligible': eligibility['eligible'] if eligibility else None,
+           'holds': eligibility['holds'] if eligibility else {}, 'idle': 'unknown'}
+    if phase != 'running':
+        row['idle'] = phase
+    elif age is None:
+        return row
+    elif workers == 'active':
+        row['idle'] = 'active'
+    elif eligibility and not eligibility['eligible']:
+        row['idle'] = 'held' if eligibility['holds'] else 'empty'
+    elif eligibility and workers == 'inactive':
+        identity = _digest([rid, parent, eligibility])
+        previous = options.get('previous', {}).get(rid)
+        since = _utc(previous.get('since')) if isinstance(previous, dict) and previous.get('identity') == identity else None
+        if not since or not last <= since <= now:
+            since = now
+        row['observation'] = {'identity': identity, 'since': since.isoformat()}
+        row['idle'] = 'actionable' if (now - since).total_seconds() >= threshold else 'observing'
+    return row
+
+
+ACTIVITY_ERRORS = (ValueError, KeyError, TypeError, AttributeError, OSError, subprocess.TimeoutExpired)
+
+
+def _activity_area(area, frozen):
+    return (area and {'audit', 'status'} <= set(area['allowed_effects'])
+            and all(area[k] == frozen[k] for k in ('queue_id', 'repo_id', 'scope')))
+
+
+def _child_progress(queue, parent, name, start, qid):
+    try:
+        if not queue or queue['status'] != 'ready' or queue['local_claims'] or start['status'] != 'recorded':
+            return None
+        store = WF.Store(queue['root'], route_queue=False, neutral=True)
+        registry = queue['state']['run_registry']
+        rid = start['result']['id']
+        run = registry['runs'][rid]
+        envelope = {'schema': 1, 'director_id': parent['director_id'], 'queue_id': qid,
+                    'assignment_id': name, 'plan_sha256': parent['plan_sha256']}
+        observed = WF.director_dispatch_helper().observe(store, {'operation': 'start', 'director_dispatch': envelope})
+        if (observed['receipt']['receipt_sha256'] != start['receipt_sha256'] or observed['observed_result'] != run):
+            return None
+        latest = [e for e in WF.run_event_history(store, rid) if e['id'] in registry['applied_events']
+                  and e['sequence'] == registry['event_sequences'][rid] and e['queue_id'] == qid]
+        if len(latest) == 1 and latest[0]['checkpoint_after'] == run:
+            return _utc(WF.run_event_recorded_at(latest[0]))
+    except ACTIVITY_ERRORS:
+        return None
+
+
+def _eligible_work(director, parent, sha, pending, queues):
+    """Observe current Director gates followed by exact queue eligibility."""
+    try:
+        if not pending:
+            return None
+        observed = _run_helper(director, 'observe-launches', {
+            'director_run_id': parent['director_run_id'], 'expected_run_sha256': sha, 'names': sorted(pending)})
+        if not observed:
+            return None
+        candidates, holds = observed
+        groups, digests = {}, {}
+        for name, (tid, queue_sha) in candidates.items():
+            spec = pending[name]
+            qid = spec['area']['queue_id']
+            queue = queues[qid]
+            if queue['status'] != 'ready' or queue['local_claims'] or digests.setdefault(qid, queue_sha) != queue_sha:
+                return None
+            groups.setdefault(qid, {})[tid] = spec.get('resources', [])
+        preview = WF.owned_module('director_idle_preview', Path(__file__).with_name('parallel-preview.py'))
+        count, evidence = 0, {}
+        for qid, tasks in groups.items():
+            store = WF.Store(queues[qid]['root'], route_queue=False, neutral=True)
+            plan = preview.preview(store, len(tasks), list(tasks), declared_resources=tasks)
+            if plan['snapshot']['queue_sha256'] != digests[qid]:
+                return None
+            count += len(plan['selected_ids'])
+            evidence[qid] = [plan['snapshot'], plan['selected_ids']]
+            for kind, group in plan['parallel']['holds'].items():
+                holds[kind] = holds.get(kind, 0) + group['count']
+        return {'eligible': count, 'holds': holds, 'identity': _digest(evidence)}
+    except ACTIVITY_ERRORS:
+        return None
+
+
+def queue_blockers(queue, at):
+    return WF.queue_blockers(queue['state'],at=at) if queue['status']=='ready' else []
 
 
 def _status_queue(queue_id, binding):
@@ -2117,7 +2815,7 @@ def _claude_guard_decision(service, project_id, guard_binding):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('command', choices=sorted({'claude-guard-settings', 'claude-guard-pretool', 'project-menu', 'project-route', 'project-capture-error', 'project-storage-prepare', 'project-storage-verify', 'project-init', 'project-preview', 'project-setup', 'project-remove', 'setup-preview', 'setup-apply', 'setup-bootstrap', 'setup-status', 'rebind-preview', 'rebind', 'status', 'dispatch-intent'} | OBJECTIVE_COMMANDS | PLAN_COMMANDS | RUN_COMMANDS
-        | {'profile-refresh-preview','profile-refresh-apply','receipt-read'}))
+        | {'profile-refresh-preview','profile-refresh-apply','receipt-read','questions','owner-status'}))
     parser.add_argument('root', type=Path)
     parser.add_argument('--input', type=Path)
     parser.add_argument('--project-id')
@@ -2157,7 +2855,7 @@ def dispatch_cli(args, payload=None):
             _require(isinstance(payload, dict) and 'receipt' in payload, 'Select the original compact result')
             print(WF.read_output_receipt(payload['receipt']), end='')
             return 0
-        if args.command.startswith('project-'):
+        if args.command.startswith('project-') and args.command not in PROJECT_PAUSE_COMMANDS:
             result = _project_setup_helper().run(args.root, args.command, payload)
             print(WF.dump(result), end='')
             return 0
@@ -2175,6 +2873,10 @@ def dispatch_cli(args, payload=None):
         elif args.command in PLAN_COMMANDS:
             _require(args.input is not None, '--input is required for Director plan operations')
             result = _plan_helper(director).run(args.command, payload)
+        elif args.command == 'owner-status':
+            result = owner_status(director,{} if payload is None else payload)
+        elif args.command == 'questions':
+            result = _run_helper(director,'questions',{} if payload is None else payload)
         elif args.command in RUN_COMMANDS:
             _require(args.input is not None, '--input is required for Director run and decision operations')
             if args.compact_receipts is None:
