@@ -1365,7 +1365,8 @@ def owner_status(director, payload):
                     _require(not any(item.get('run_id')==rid and item.get('route_held') for item in row['active']),
                              'Review the current Director route')
                     source = owner_source(root,run)
-                    WF.guard_director_route(source,run,'publish',target=record['identity']['target_branch'])
+                    WF.guard_director_route(source,run,'publish',target=record['identity']['target_branch'],
+                                            publication=record)
                     link = pr.owner_review(root,run,record,observations[rid],now,source=source)
                     _require(_read(root,path)[1]==sha,'Refresh the changed publication')
                     reviews.append(dict(link,areas=names,run_id=rid))
