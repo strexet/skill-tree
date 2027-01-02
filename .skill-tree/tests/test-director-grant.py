@@ -350,5 +350,36 @@ class DirectorGrantTests(unittest.TestCase):
         self.assertEqual(self.case.fixture.observe('start')['status'],'absent')
 
 
+class ManagedGrantTests(unittest.TestCase):
+    def test_only_a_matching_later_owner_order_allows_managed_delivery(self):
+        helper = WF.director_dispatch_helper()
+        parent = dict(implement_all=dict(queue_id='queue', task_assignments={'task':'child'},
+                                         target=dict(ref='refs/heads/develop')))
+        original = dict(id='child-run', delivery=dict(required_merge_method='merge', authorization={}))
+        grant = dict(origin='owner', instruction_digest='a'*64, pr=True, merge=True, target_branch='develop')
+        record = dict(authorization=grant, publication_id='a'*32, required_merge_method='merge', pr=dict(number=1),
+                      identity=dict(source_branch='feature/work', repo_id='repo', target_branch='develop'))
+        delivery = dict(implementation='completed', required_merge_method='merge', authorization=grant,
+                        publication='.skill-tree/history/publications/pub-'+'a'*32+'.json', pr=record['pr'])
+        run = dict(id='child-run', snapshot=['task'], director_route=dict(assignment='child', identity=dict(queue_id='queue')),
+                   delivery=delivery, workspace=dict(branch='feature/work', repo_id='repo', base_branch='develop'))
+        def matches(child=run, observed=record, action='merge'):
+            return helper.managed_publication(parent, original, child, action, 'develop', observed)
+        self.assertTrue(matches())
+        self.assertFalse(matches(observed=None))
+        for change in (dict(publication_id='b'*32), dict(required_merge_method='squash'), dict(pr=dict(number=2)),
+                       dict(identity=dict(record['identity'],source_branch='feature/foreign')),
+                       dict(authorization=dict(grant, instruction_digest='b'*64))):
+            self.assertFalse(matches(observed=dict(record, **change)))
+        for change in (dict(id='other'), dict(snapshot=['other']), dict(delivery=dict(delivery,directed_authorization=grant))):
+            self.assertFalse(matches(child=dict(run, **change)))
+        for change in (dict(merge=False), dict(origin='inferred'), dict(pr=False), dict(target_branch='main')):
+            limited = dict(grant, **change)
+            child = dict(run, delivery=dict(delivery, authorization=limited))
+            observed = dict(record, authorization=limited)
+            self.assertFalse(matches(child, observed))
+            self.assertEqual(matches(child, observed, 'publish'), change==dict(merge=False))
+
+
 if __name__ == '__main__':
     unittest.main()

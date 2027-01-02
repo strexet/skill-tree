@@ -2117,6 +2117,8 @@ class DirectorRun:
     def _executor_plan(self, state, spec, root, *, checkpoint=None):
         name = spec['id']
         grant = state.get('delivery', {}).get(name)
+        managed = state.get('implement_all')
+        target = managed['target']['ref'].removeprefix('refs/heads/') if managed else spec.get('target_branch')
         authority = state['authority'][name]
         operations = []
         if 'intake' in authority:
@@ -2127,17 +2129,20 @@ class DirectorRun:
             compiler = D.WF.owned_module('director_executor_steps', Path(__file__).with_name('director-plans.py'))
             scope = dict(mode='resume' if checkpoint else 'ready', task_ids=spec['child'].get('ready_group',{}).get('task_ids',[spec['child'].get('task_id')]),
                          trailer=D.WS.hidden_install(root) is None)
-            operations.extend(compiler.executor_steps(scope, grant or {}))
+            # Managed children review the conditional delivery steps up front.
+            # Their actual publication authority comes from a later owner order.
+            steps = dict(pr=True, merge=True) if managed else grant or {}
+            operations.extend(compiler.executor_steps(scope, steps))
         project = spec['area']['id']
         rules = D.owner_rules(self.registry.root, [project])
         for step in operations:
             effect = {'implement':'launch','validate':'launch','review':'launch','pr-review':'pr',
                       'reconcile':'resume'}.get(step['action'], step['action'])
-            D._require(D.restrict_actors(rules, project, spec.get('target_branch'), effect, [step['actor']]),
+            D._require(D.restrict_actors(rules, project, target, effect, [step['actor']]),
                        'Review the owner restriction on ' + step['action'])
         return dict(plan_sha256=state['plan_sha256'], revision=state['plan_revision'], assignment=name,
                     role=spec.get('role'), rules_sha256=rules['sha256'], authority_sha256=D._digest([state['owner'], authority, grant]),
-                    target=spec.get('target_branch'), plugins=D.WF.director_dispatch_helper().route_plugins(root),
+                    target=target, plugins=D.WF.director_dispatch_helper().route_plugins(root),
                     steps=operations, checkpoint=checkpoint)
 
     def _resume_plans(self, state, sha, plan):
