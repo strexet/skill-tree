@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0 (2027-01-02)
+
+- Director can pause a project at a safe checkpoint, show the conditions for resuming and reconcile work before it continues. The owner view lists stalled work, pending decisions and pull requests ready for review.
+- Executor plans now follow workspace restrictions and preserve separate permission to open and merge a pull request. A single assignment can cover an ordered group of Ready tasks and their dependencies.
+- Workspace audits compare Git activity with recorded deliveries and flag unregistered repositories. A compact, read-only summary helps restore task context after a session is shortened.
+- Installation and validation report timeouts more precisely. Ready previews recognize verified checks, and completed local work can be linked to an integrated pull request.
+- Art workflows retain study evidence across restarts and check animation, equipment clearance and scene placement against recorded Unity captures.
+
 ## 1.2.0 (2026-12-29)
 
 - Director validates Unity project roots before registration, recovers interrupted setup and previews removal of mistaken registrations while protecting existing installations.

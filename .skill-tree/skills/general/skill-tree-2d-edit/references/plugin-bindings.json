@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "1b5e49110f4f5d46808e7de746843cb8787ac55c8deb508fef11aad4320fefa4",
+  "identity": "181154187e561b76360006d7fa84397422888f67181226188801596a56939de2",
   "operation": "skill-tree-2d-edit",
   "operations": {
     "skill-tree-2d": {
@@ -3847,7 +3847,7 @@
     "references/installation-profile.md": "aa91db56cf128962f772993543fab4b8b109b42df0e5a1a1d1f99a2256ce6d18",
     "references/object-editing.md": "ca7874d14e2835c15bd5df46bf95ec5458c28501928e3e3dcdf77b4c8f159a7b",
     "references/pending-task-intake.md": "27690de0cad782bb71ba1a42d8d4e470cfa5644de545ccda82fc605e2870fd17",
-    "references/project-profile.md": "5b29dedff8f18dc0b5595f4128adda9983d74656700d20dad408cc6dc441384f",
+    "references/project-profile.md": "bfdcf5b42c6e24d69be23da96f624ba606101448fc6f652a854c578cc4ada161",
     "references/validation-policy.md": "8173c30c9f5b31d357ab3bdee650441d73e22437f320885beb6f0a56ee205394",
     "scripts/2d-animation.py": "0dbcac1bbe6c33a9fce397d42058be86f8e28bc2af7b58b012256dec4f73bf86",
     "scripts/2d-art-review.py": "28579971c4c97b5d33e31d9e2bb5ccf524a4894408d2eaff4a0ad119c6922f57",
