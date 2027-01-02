@@ -325,6 +325,10 @@ class ChildDispatch:
 
     def observed(self, store):
         canonical_owner(store, self.identity['queue_id'])
+        # Repair approval belongs to a separate, owner-selected case. Verify it
+        # again inside the child writer, including on an interrupted retry.
+        if hasattr(store, 'verify_source_repair'):
+            store.verify_source_repair(self)
         _, receipt = _receipt(store, self.identity, self.key)
         if receipt is None:
             if self.route is None:
@@ -391,8 +395,11 @@ def observe(store, payload):
             'receipt': receipt, 'observed_result': result}
 
 
-def require_reviewed_dispatch(store, operation, request):
-    """Allow a legacy public envelope only to reconcile an existing receipt."""
+def require_reviewed_dispatch(store, operation, request, *, start_context=None):
+    """Public envelopes need a reviewed assignment or an existing receipt."""
+    if hasattr(store, 'verify_source_repair'):
+        store.verify_source_repair(ChildDispatch(operation, request, start_context))
+        return
     if 'director_route' in request:
         _require(isinstance(request['director_route'], dict), 'Missing approved Director route')
         return
@@ -407,7 +414,7 @@ def apply(store, payload):
              'Director child dispatch requires an exact operation request')
     operation, request = payload['operation'], payload['request']
     _require(isinstance(request, dict) and 'director_dispatch' in request, 'Director child dispatch requires protocol metadata')
-    require_reviewed_dispatch(store, operation, request)
+    require_reviewed_dispatch(store, operation, request, start_context=payload.get('start'))
     if operation == 'start':
         context = payload.get('start')
         _require(isinstance(context, dict) and set(context) == {'mode', 'selector', 'limits'},

@@ -360,6 +360,8 @@ Check changed intent, effective configuration, available artifacts and author wa
 
 ### Attribute an installed resource failure
 
+Source Repair binds each intake, processing and launch to the saved owner approval, registered source queue and retained command. A changed authorization or command stops the child write. Retry the original approved request to recover the existing receipt. A repair identifier alone cannot authorize a new public dispatch.
+
 An executed unit check can report a verified Skill Tree resource defect. Record the installed resource and relevant fixture paths as check sources. Write the observed result to `.skill-tree/artifacts/director/<check-id>.json` and include that file in the failed check evidence. For example, a control that actually inspected a selected document count can emit:
 
 ```json

@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "1e8b670665d6c83311ad36ca92fbf41550a3245a44e103117226c97bd1c0d1bb",
+  "identity": "521d68b2cf3ea479f7f946655e2fb11ff1ffc99c8a1ddcdc5f0fe0b6918da447",
   "operation": "skill-tree-director-plan",
   "operations": {
     "skill-tree-2d": {
@@ -3844,7 +3844,7 @@
     "references/decision-governance.md": "c6017e08eea80d63fd7a416887fe01638f9b3a4fca546d1d1f2fffecc183ea13",
     "references/development-practices.md": "352a45b093f2c53b7b08aef045a098880af74c6add6fb79f95017a52fd0e0780",
     "references/director-capabilities.json": "8fcc314f88b5b818220d13a54e86550319712f752a0fd4fcaf9ebab4921051fb",
-    "references/director-workflow.md": "5a76327d236f9b6e0f67ffb0c72b63d52ca41e5ccc9e42752f32740f5b8fdb3a",
+    "references/director-workflow.md": "e6dabbfcb1946eae1cb62092a7200307f7f07852f2731f92058d6882011b80c3",
     "references/document-rules.md": "703dd20e360331a2456652579612fba3fc1804b3f6ab7f274bcfee71e9796585",
     "references/future-workflow.md": "826c37ef0ee73394fc0fa9be4863cbf8522f1fcaf55e826d7e407ac2f3f90da5",
     "references/history-retention.md": "e1d3c3f0a876441b6fbfecaf4394ae6216cf735905205ee5549a0846fb72aedb",
@@ -3872,7 +3872,7 @@
     "scripts/runtime/common/scripts/context-search.py": "6fd5830f2be9d707dab5347fdcf1c01be8716dc8ce5f183c3120e9af28e2f4f0",
     "scripts/runtime/common/scripts/decision-governance.py": "63d054fc839af072c3ce3b26b8cccc4e6c85ec3515f32cf4056b6f89959f7bff",
     "scripts/runtime/common/scripts/decision-orchestration.py": "45020e6a3ad25c02195d910872e5bf3c449fec23c2db0032d8305e67f306c219",
-    "scripts/runtime/common/scripts/director-dispatch.py": "501e659b0e7aa25c54521c59d755d4e41e210689c14ba9d5f28e7fa056b3c991",
+    "scripts/runtime/common/scripts/director-dispatch.py": "993a407550d2b78cf8bf99cee98977f46364c7c604252b32e38e07f079e4e9eb",
     "scripts/runtime/common/scripts/director-handoff.py": "73746f063f2c00a94d64ebed9307d736cddcf9d9b232005edb38c680bc6c5bd6",
     "scripts/runtime/common/scripts/director-objectives.py": "60032b8a5b3efd8b5968c3ed86bd75e476fac1c76c56f06371365f711f72dcf8",
     "scripts/runtime/common/scripts/director-plan-adapters.py": "a12390928fcaea50fd4433f5a582b4ca5534f3ca063f3913fcf47aa8d8f67320",
