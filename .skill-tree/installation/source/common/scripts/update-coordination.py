@@ -259,6 +259,151 @@ def classify(state, wf, *, directors=(), publications=(), hooks=()):
                 holds=sorted(holds), historical=sorted(historical), candidates=sorted(candidates))
 
 
+def confirmed_ack(wf,record,snapshot,key,checkpoint):
+    receipt = record['acknowledgements'].get(key)
+    actor = snapshot['workers'].get(key,{}).get('actor')
+    fields = ('generation','participant','checkpoint','actor','reference')
+    if not isinstance(receipt,dict) or not all(k in receipt for k in fields):
+        return False
+    request = {k:receipt[k] for k in fields}
+    return (receipt['participant']==key and receipt['generation']==record['generation']
+            and receipt['checkpoint']==checkpoint and (not actor or actor==receipt['actor'])
+            and all(isinstance(receipt[k],str) and re.fullmatch('[a-z][a-z0-9]*(?:-[a-z0-9]+)*',receipt[k])
+                    for k in ('actor','reference'))
+            and hashlib.sha256(wf.dump(request).encode()).hexdigest()==receipt.get('request_sha256'))
+
+
+def project_proof(root, wf, record, state_hash):
+    """Only locally verifiable, acknowledged participants can replace an update wait."""
+    ws = wf.workspaces
+    def matches(row, fields):
+        request = {key:row[key] for key in fields}
+        return hashlib.sha256(wf.dump(request).encode()).hexdigest()==row['request_sha256']
+
+    def participants(snapshot):
+        return {key:row['checkpoint'] for group in ('runs','workers','publications')
+                for key,row in snapshot[group].items()}
+
+    if (record['phase']!='held' or not matches(record,('project_id','queue_id','repo_id','generation',
+            'owner','reason','release_actor','release_condition')) or ws.canonical(root)!=root
+            or record['repo_id']!=ws.repo_id(root) or (ws.runtime(root) or {}).get('queue_id')!=record['queue_id']):
+        return None
+    original = record['snapshot']
+    live = project_snapshot(wf.Store(root,neutral=True),wf)
+    current = participants(live)
+    if (original['queue_id']!=record['queue_id'] or live['queue_id']!=record['queue_id']
+            or live['state_sha256']!=state_hash or live['in_flight'] or record['pending']!=participants(original)
+            or record['pending'].keys()-current.keys()-live['terminal'].keys()):
+        return None
+    for key,checkpoint in current.items():
+        if not confirmed_ack(wf,record,live,key,checkpoint):
+            return None
+    return current
+
+
+def include_project_pause(root,wf,result,files,read):
+    ws = wf.workspaces
+    pause = ws.pause_record(root)
+    if not pause or pause['phase']=='released':
+        return
+    path = ws.pause_file(root,pause['generation'])
+    proof = None
+    if read(path)==pause:
+        try:
+            proof = project_proof(root,wf,pause,files.get('.skill-tree/documents/future.json'))
+        except (ValueError,KeyError,TypeError,AttributeError,OSError):
+            pass
+    if proof is None or ws.pause_record(root)!=pause:
+        result['holds'].append('Verify project pause generation '+str(pause['generation']))
+        result['safe'] = False
+        return
+    for key,kind in list(result['active'].items()):
+        if kind in ('core','review') and key in proof:
+            result['paused'][key] = 'project'
+            del result['active'][key]
+    result['candidates'] = sorted(set(result['candidates']).intersection(result['active']))
+    result['safe'] = not (result['active'] or result['holds'])
+    result['project_pause'] = dict(generation=pause['generation'],sha256=files[str(path.relative_to(root))])
+
+
+def verify_project_pause(root,wf,marker):
+    proof = marker.get('project_pause')
+    if proof:
+        ws = wf.workspaces
+        pause = ws.pause_record(root)
+        if (not pause or pause['phase']!='held' or pause['generation']!=proof['generation']
+                or wf.file_hash(ws.pause_file(root,pause['generation']))!=proof['sha256']):
+            raise ValueError('The acknowledged project pause changed')
+
+
+def checkout_observation(root,ws,registry,rid,spec):
+    """Report only the comparison and edit count. Never return local paths or Git stderr."""
+    from subprocess import TimeoutExpired
+    try:
+        locator = ws.runtime(root)
+        if (not locator or locator['canonical_root']!=str(root) or locator['queue_id']!=registry['queue_id']
+                or rid in locator.get('unverified_worktrees',[]) or not spec.get('branch')
+                or spec['repo_id']!=ws.repo_id(root)):
+            return 'checkout-unavailable',None
+        path = Path(locator['worktrees'][rid])
+        if (not path.is_absolute() or path.resolve()!=path or not path.is_dir()
+                or ws.common_dir(path)!=ws.common_dir(root) or ws.canonical(path)!=root):
+            return 'checkout-unavailable',None
+        branch = ws.checked_out_branch(path)
+        changes = ws.local_git(path,'status','--porcelain=v1','--no-renames','-z',
+                               '--untracked-files=normal',timeout=10).stdout.count(b'\0')
+        if ws.checked_out_branch(path)!=branch or ws.runtime(root)!=locator:
+            return 'checkout-unavailable',None
+        return ('matched' if branch['ref']=='refs/heads/'+spec['branch'] else 'branch-mismatch'),changes
+    except (OSError,ValueError,TypeError,KeyError,TimeoutExpired):
+        return 'checkout-unavailable',None
+
+
+def explain_wait(root,wf,state,result):
+    registry = state.get('run_registry') or {}
+    runs = dict(registry.get('runs',{}))
+    if state.get('schema')==2 and state.get('active_run'):
+        runs[state['active_run']['id']] = state['active_run']
+    diagnostics = []
+    for rid,run in sorted(runs.items()):
+        phase = run.get('phase')
+        delivery = (run.get('delivery') or {}).get('status')
+        claims = sorted(key for key,holder in registry.get('claims',{}).items() if holder==rid)
+        tasks = {key:row for key,row in state.get('task_progress',{}).items() if row.get('run_id')==rid}
+        retained = sorted(key for key,row in tasks.items() if row.get('revalidation') is True)
+        detail = dict(run_id=rid,phase=phase,delivery=delivery,claims=claims,
+                      task_ids=sorted(set(tasks) | ({run['current_task_id']} if run.get('current_task_id') else set())))
+        def explain(reason,action,**fields):
+            diagnostics.append(dict(detail,reason=reason,action=action,**fields))
+        if retained and phase in ('completed','cancelled'):
+            explain('retained-revalidation','Compare the original outcome and validation receipts before repair.',
+                    task_ids=retained)
+        elif phase in ('validate','awaiting-validation') and delivery=='merged':
+            explain('merged-validation','Reconcile the merge and original validation evidence without repeating delivery.')
+        elif rid in result['active']:
+            if phase=='completed':
+                explain('pending-delivery','Inspect the publication and target branch before resuming the original delivery.')
+            elif phase=='implement':
+                explain('active-implementation','Preserve local edits and obtain the worker checkpoint.')
+            else:
+                explain('controller-checkpoint','Confirm the original controller handoff and reservations.')
+        elif any(hold.endswith(' '+rid) for hold in result['holds']):
+            explain('run-hold','Inspect the original run and completion evidence.')
+        if run.get('workspace') and rid not in result['finished']:
+            status,changes = checkout_observation(root,wf.workspaces,registry,rid,run['workspace'])
+            if status!='matched':
+                explain(status,'Verify the registered checkout and branch with the owner before activation.',changes=changes)
+                result['holds'].append('Inspect registered checkout '+rid)
+                result['safe'] = False
+            elif changes:
+                explain('local-edits','Review and preserve local edits before updating.',changes=changes)
+    for key,kind in sorted(result['active'].items()):
+        if kind!='core':
+            diagnostics.append(dict(participant=key,reason=kind+'-checkpoint',
+                                    action='Confirm the original participant checkpoint and outstanding operations.'))
+    result['diagnostics'] = diagnostics
+
+
 def activity(root, wf):
     root = Path(root)
     files = {}
@@ -280,12 +425,14 @@ def activity(root, wf):
     state = read(path) if path.exists() or path.is_symlink() else {}
     result = classify(state, wf, directors=entries('director/runs', ''), publications=entries('history/publications', 'pub-'),
                       hooks=[row for _, row in entries('invocations', '')])
+    include_project_pause(root,wf,result,files,read)
     for rel in ('.writer-lock', '.transaction.json', 'installation/.install-lock', 'installation/.journal.json',
                 'installation/.plugin-journal.json'):
         path = root/'.skill-tree'/rel
         if path.exists() or path.is_symlink():
             result['holds'].append('Busy or incomplete transaction '+rel)
             result['safe'] = False
+    explain_wait(root,wf,state,result)
     result.update(checkpoint=digest(files), state_sha256=files.get('.skill-tree/documents/future.json'))
     return result
 
@@ -303,6 +450,8 @@ def signal(root, wf, operation, scope):
     view = activity(root, wf)
     marker = dict(schema=1, phase='draining', operation_id=operation, root=str(root), token=secrets.token_hex(32),
                   scope=scope, active=view['active'], paused=view['paused'])
+    if view.get('project_pause'):
+        marker['project_pause'] = view['project_pause']
     try:
         ws.atomic(path, marker, exclusive=True)
     except FileExistsError as exc:
@@ -313,7 +462,7 @@ def signal(root, wf, operation, scope):
 def owned(root, wf, marker):
     request = wf.workspaces.update_request(root)
     if not request or any(marker.get(k) != request.get(k) for k in
-            ('root', 'token', 'scope', 'operation_id', 'paused', 'active')):
+            ('root', 'token', 'scope', 'operation_id', 'paused', 'active', 'project_pause')):
         raise ValueError('The original update checkpoint changed')
     return request
 
@@ -345,6 +494,8 @@ def checkpoint(root, wf, marker, *, static=None):
     ws = wf.workspaces
     request = owned(root, wf, marker)
     view = activity(root, wf)
+    if view.get('project_pause')!=marker.get('project_pause'):
+        raise ValueError('Refresh the original project pause checkpoint')
     prior = request['phase'] == 'sealed'
     if prior and request['checkpoint'] != view['checkpoint']:
         raise ValueError('The sealed update state changed')
@@ -377,7 +528,8 @@ def checkpoint(root, wf, marker, *, static=None):
             raise
     return dict(sealed=prior, waiting=sorted(waiting), holds=holds, paused_by_update=sorted(receipts),
                 paused_before=marker['paused'], retained=view['paused'], static=forced,
-                historical=view['historical'], checkpoint=view['checkpoint'])
+                historical=view['historical'], checkpoint=view['checkpoint'],
+                diagnostics=[] if prior else view['diagnostics'])
 
 
 def wait(root, wf, marker, *, seconds, static=None):

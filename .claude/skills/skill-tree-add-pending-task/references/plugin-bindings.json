@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "277f5411a052cdb97b473a5ab41a60a604b96ded2aec0ab8f7ced591f499b0b0",
+  "identity": "e354e5451cbe2df821878d156522c33f9e0f2207db45a24d72f3c13673d06f66",
   "operation": "skill-tree-add-pending-task",
   "operations": {
     "skill-tree-2d": {
@@ -3847,7 +3847,7 @@
     "references/pending-task-format.md": "4c0c1ff62c07fbbd3c2e85320e5f74ef73ced158a0ff347c3cef22d1cd67cfa9",
     "references/pending-task-intake.md": "27690de0cad782bb71ba1a42d8d4e470cfa5644de545ccda82fc605e2870fd17",
     "references/plugin-invocation.md": "675796e363779f1dde4571815f302c6db1956ab7473b382862e63b7f8c123caf",
-    "references/project-profile.md": "77ca754e3e3381cfcabc510c3e3867250286a9e4e11306847e52cea4cf41b5a0",
+    "references/project-profile.md": "1d4bf75836c934cf071138f9a6b7b501485c5f3f9e6f9b4e284a9dcfccab2580",
     "references/run-workspaces.md": "1928872b88b976853333d808c171dd02df17dd531800cc1d4302daeda5502b94",
     "references/validation-policy.md": "8173c30c9f5b31d357ab3bdee650441d73e22437f320885beb6f0a56ee205394",
     "references/workflow-metadata.md": "ee920470b26480ea380199a9cbbb69289a2959106854b0a89a1d0df019d065ba",
@@ -3855,7 +3855,7 @@
     "scripts/build-candidate.py": "8093cba4559abf10dbf36348a4cbcb292813a17c56ec5f0e6f568c50fde1a1ae",
     "scripts/decision-governance.py": "63d054fc839af072c3ce3b26b8cccc4e6c85ec3515f32cf4056b6f89959f7bff",
     "scripts/decision-orchestration.py": "45020e6a3ad25c02195d910872e5bf3c449fec23c2db0032d8305e67f306c219",
-    "scripts/director-dispatch.py": "501e659b0e7aa25c54521c59d755d4e41e210689c14ba9d5f28e7fa056b3c991",
+    "scripts/director-dispatch.py": "bc92fd8976f57e43cffe94ae740d359ca6e03e70e789ba14b1184ac832c8a798",
     "scripts/package.json": "8005a3491db7d92f36ac66369861589f9c47123d3a7c71e643fc2c06168cd45a",
     "scripts/plugin-bindings.js": "6ae1378bd1fac584bb0145c815087a053eb716cb8d976f7e3ede8d4958966cba",
     "scripts/plugin-composition.js": "ebfd311ab7c42561be2d6aa674b5411520a96e3fb1712cdfe15bc97dd1bdc835",

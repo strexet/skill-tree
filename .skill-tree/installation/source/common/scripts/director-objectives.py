@@ -387,3 +387,15 @@ def run(registry, command, payload):
     methods = {'objective-preview': ledger.preview, 'objective-apply': ledger.apply, 'objective-read': ledger.read,
                'plan-pin': ledger.pin_plan, 'outcome-link': ledger.link_outcome}
     return methods[command](payload)
+
+
+def pinned_intent(root,plan):
+    pin = plan['objective']
+    key = pin['objective_id']
+    raw,_ = D._read(root,objective_path(key))
+    ledger = _stored_ledger(raw,plan['director_id'],key)
+    revision = pin['objective_revision']
+    D._require(_positive(revision) and revision<=len(ledger['revisions'])
+               and ledger['revisions'][revision-1]['sha256']==pin['objective_sha256'],
+               'Restore the frozen objective revision')
+    return ledger['revisions'][revision-1]['intent']
