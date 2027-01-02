@@ -138,6 +138,18 @@ class WorkspaceAuditTests(unittest.TestCase):
         def codes(records):
             return [r['code'] for r in audit.compare_pulls(scope, pulls, records, commits, {(75, 'a'*40, pulls[1]['merge'])})]
         self.assertEqual(codes([visual]), ['reviewed-merge', 'external-delivery', 'unmatched-merge'])
+        identity = dict(visual['identity'], remote='origin', remote_id='d'*64)
+        del identity['base_repository']
+        receipt = dict(visual, identity=identity, same_repository=True,
+                       pr=dict(number=74,url='https://github.com/fixture/china-graph/pull/74'))
+        def observed(record):
+            return audit.compare_pulls(scope,pulls,[record],commits,set(),origin_id='d'*64)[0]['code']
+        self.assertEqual(observed(receipt),'reviewed-merge')
+        for changed in (dict(identity=dict(identity,base_repository='other/project')),
+                        dict(identity=dict(identity,remote_id='e'*64)),dict(same_repository=False),
+                        dict(pr=dict(number=74,url='https://github.com/other/project/pull/74'))):
+            self.assertEqual(observed(dict(receipt,**changed)),'unmatched-merge')
+        self.assertEqual(codes([receipt])[0],'unmatched-merge')
         pulls[2]['merge'] = pulls[1]['merge']
         self.assertEqual(codes([visual])[2], 'unmatched-merge')
         opening = dict(pulls[0], observed_merge=pulls[0]['merge'], merge=None)

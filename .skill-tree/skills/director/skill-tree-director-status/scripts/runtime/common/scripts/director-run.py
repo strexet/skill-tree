@@ -2916,6 +2916,8 @@ class DirectorRun:
             current = self._question_blocker(state,spec,question,self._area_for_run(state,spec))
             D._require(answer['actor'] in current['eligible'] and current['scope']==question['blocker']['scope'],
                        'Review current bot check eligibility before releasing the hold')
+        else:
+            self._require_owner_answer(state,spec,question,self._area_for_run(state,spec),answer)
 
     def _question_call(self, root, context, command, answer=None):
         store = D.WF.Store(root, run_id=context['child_run_id'])
@@ -2937,6 +2939,18 @@ class DirectorRun:
                     _question_event(latest, 'question-failed', spec['id'], current, stage=stage, reason=_failure_reason(error))
                     self._write(relative, latest, sha)
             raise
+
+    def _require_owner_answer(self, state, spec, question, root, answer=None):
+        project = spec['area']['id']
+        rules = D.owner_rules(self.registry.root, [project])
+        if rules['status'] == 'absent':
+            return
+        branch = D.WF.Store(root,neutral=True).load()['run_registry']['runs'][question['child_run_id']]['workspace']['branch']
+        D._require(D.restrict_actors(rules,project,branch,'answer',['owner']), 'Review current owner answer eligibility')
+        limits = rules['projects'].get(project,rules['defaults'])
+        excluded = limits.get('branches',{}).get(branch,limits)['exclude']
+        D._require(state['owner']['actor'] not in excluded and (not answer or answer['actor'] not in excluded),
+                   'The current answer actor is excluded')
 
     def _question_blocker(self, state, spec, question, root):
         coordinator = None
@@ -2974,6 +2988,7 @@ class DirectorRun:
             D._require(actors, 'No eligible reviewer for the bot check')
             requirement = 'Provide the exact bot request, question and checked result digests'
         else:
+            self._require_owner_answer(state,spec,question,root)
             actors = [owner]
         role = 'coordinator' if coordinator in actors else 'owner'
         return dict(scope=scope, source='director-question', source_sha256=question['question_sha256'],
@@ -3292,6 +3307,8 @@ class DirectorRun:
             else:
                 D._require(state['phase'] == 'running' and question['phase'] == 'waiting', 'The exact question is not waiting in a running Director session')
                 _check_before_deadline(question)
+                if 'bot_request_sha256' not in question:
+                    self._require_owner_answer(state,spec,question,root,answer)
                 question.update(phase='answer-recorded', answer=answer, answered_at=D.WF.now())
                 if owner is not None:
                     question[answer['origin'] + '_evidence'] = owner

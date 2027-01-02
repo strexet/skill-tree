@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "1390e854745a90da2603b99984e6c0f043ee090893dd9fa209b1e54f9a9b3a73",
+  "identity": "21d626d52e67f931c3c42868379c2dbfb81ed2108296d1de9521939e0d16c33b",
   "operation": "skill-tree-2d-edit",
   "operations": {
     "skill-tree-2d": {
@@ -3879,7 +3879,7 @@
     "scripts/build-candidate.py": "8093cba4559abf10dbf36348a4cbcb292813a17c56ec5f0e6f568c50fde1a1ae",
     "scripts/decision-governance.py": "63d054fc839af072c3ce3b26b8cccc4e6c85ec3515f32cf4056b6f89959f7bff",
     "scripts/decision-orchestration.py": "45020e6a3ad25c02195d910872e5bf3c449fec23c2db0032d8305e67f306c219",
-    "scripts/director-dispatch.py": "ce89529628898fa0998bf0e9fe366cc4ff1c42383ddd1735fbac46f7e8e234a8",
+    "scripts/director-dispatch.py": "501e659b0e7aa25c54521c59d755d4e41e210689c14ba9d5f28e7fa056b3c991",
     "scripts/inspect-unity-repository.py": "794230aca0f338a9d5a6ce7dd62df2016c9d13fb9622174429f9188225fb78e9",
     "scripts/object-editing.py": "316bf09496d16d1dba27e5b1ce5017e38c2c349f3aa7f3823e81b88f12005627",
     "scripts/package.json": "8005a3491db7d92f36ac66369861589f9c47123d3a7c71e643fc2c06168cd45a",

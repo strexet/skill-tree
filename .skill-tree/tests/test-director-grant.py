@@ -329,6 +329,14 @@ class DirectorGrantTests(unittest.TestCase):
         self.assertEqual(child['implementation_operation'], 'work-through-next')
         self.assertEqual(child['delivery']['final_qualification']['target_branch'], 'develop')
         self.assertTrue(child['delivery']['authorization']['merge'])
+        helper = WF.director_dispatch_helper()
+        auth = WF.extension_review_helper().retarget_pr_authorization(child['delivery']['authorization'])
+        child['delivery'].update(authorization=auth, publication='.skill-tree/history/publications/pub-'+'a'*32+'.json')
+        helper.guard_route(self.case.child(), child, 'merge', target='develop')
+        for change in (dict(instruction_digest='0'*64),dict(target_branch='main'),dict(merge=False),dict(pr=False)):
+            child['delivery']['authorization'] = dict(auth, **change)
+            with self.assertRaises(ValueError):
+                helper.guard_route(self.case.child(), child, 'publish', target='develop')
 
     def test_unscoped_or_invalid_grants_and_foreign_touch_are_held_before_launch(self):
         for changed in ({'independent':self.grant}, {'foreign':self.grant}, {'lantern':{**self.grant,'target_branch':'main'}},

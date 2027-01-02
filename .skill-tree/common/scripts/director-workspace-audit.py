@@ -210,7 +210,20 @@ def window_pulls(d, snapshot, start, end, observed):
     return pulls
 
 
-def compare_pulls(scope, pulls, publications, commits, external):
+def publication_repository(record, repository, origin_id):
+    identity = record['identity']
+    if 'base_repository' in identity:
+        return identity['base_repository'] == repository
+    # Same-repository preflights omit the optional fork fields. Bind both local and provider identities.
+    pr = record.get('pr') or {}
+    return (origin_id is not None and identity.get('remote') == 'origin' and identity.get('remote_id') == origin_id
+            and not {'head_repository','head_remote'}.intersection(identity)
+            and record.get('same_repository', record.get('status') not in ('merged','closed')) is True
+            and type(pr.get('number')) is int
+            and pr.get('url') == f"https://github.com/{repository}/pull/{pr['number']}")
+
+
+def compare_pulls(scope, pulls, publications, commits, external, *, origin_id=None):
     rows, seen = [], set()
     for pull in pulls:
         number, head, merge = pull['number'], pull['head'], pull['merge']
@@ -219,7 +232,7 @@ def compare_pulls(scope, pulls, publications, commits, external):
             raise ValueError('Malformed or duplicate PR')
         seen.add(number)
         matches = [p for p in publications if (p.get('pr') or {}).get('number') == number
-                   and p['identity'].get('base_repository') == scope['repository']]
+                   and publication_repository(p, scope['repository'], origin_id)]
         code, severity = ('unmatched-merge' if merge else 'unmatched-pr'), 'warning'
         if len(matches) > 1:
             code, severity = 'ambiguous-publication', 'unknown'
@@ -317,8 +330,10 @@ def reconcile(d, director, registry, areas, bindings, request):
         adapter = d.WF.extension_review_helper()
         def git(*args):
             return d.WS.local_git_text(root, '--no-lazy-fetch', *args)
+        origin = git('remote', 'get-url', 'origin')
+        origin_id = d.WF.digest(origin.encode())
         def target():
-            d._require(adapter.github_remote(git('remote', 'get-url', 'origin'), root=root)
+            d._require(git('remote', 'get-url', 'origin') == origin and adapter.github_remote(origin, root=root)
                        == ('github.com', scope['repository']), 'Repository mismatch')
             ref = 'refs/heads/' + scope['target']
             git('check-ref-format', ref)
@@ -359,7 +374,7 @@ def reconcile(d, director, registry, areas, bindings, request):
                         d._require(receipt['status'] == 'merged' and receipt.get('merge_commit') == proof['merge_commit']
                                    and receipt['pr'] == association['pr'] and identity['head'] == association['head']
                                    and identity['target_branch'] == scope['target']
-                                   and identity['base_repository'] == scope['repository'], 'External PR changed')
+                                   and publication_repository(receipt, scope['repository'], origin_id), 'External PR changed')
                         external.add((association['pr']['number'], association['head'], proof['merge_commit']))
                     else:
                         commit_only.add(proof['merge_commit'])
@@ -385,7 +400,7 @@ def reconcile(d, director, registry, areas, bindings, request):
                    and observed and end <= observed <= d._utc(d.WF.now()) and snapshot['tip'] == tip
                    and isinstance(snapshot['pulls'], list) and len(snapshot['pulls']) <= 500, 'Incomplete coverage')
         pulls = window_pulls(d, snapshot, start, end, observed)
-        compared = compare_pulls(scope, pulls, [r for _, r in records], commits, external)
+        compared = compare_pulls(scope, pulls, [r for _, r in records], commits, external, origin_id=origin_id)
         after = d._status_queue(qid, binding)
         d._require(target() == tip and not after['local_claims'] and after['state'] == queue['state']
                    and records == publication_inputs(d, root, area['repo_id']), 'Local evidence moved')

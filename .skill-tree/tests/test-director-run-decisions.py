@@ -325,6 +325,29 @@ class RunDecisionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             call('project-resume',release)
 
+    def test_initial_answer_prohibition_blocks_owner_question(self):
+        rules = self.fixture.parent/DIRECTOR.OWNER_RULES
+        rules.write_text(WF.dump(dict(schema=1,projects=dict(art=dict(prohibit=['answer'])))))
+        self.start_child()
+        with self.assertRaisesRegex(ValueError,'answer eligibility'):
+            self.ask()
+
+    def test_owner_rules_preserve_ordinary_question_hold(self):
+        self.start_child()
+        q = self.ask()['question']
+        before = self.child_checkpoint()
+        rules = self.fixture.parent/DIRECTOR.OWNER_RULES
+        branch = before['workspace']['branch']
+        for limit in (dict(prohibit=['answer']),dict(exclude=['owner']),dict(exclude=['petr']),
+                      dict(branches={branch:dict(prohibit=['answer'])}),dict(invalid=True)):
+            rules.write_text(WF.dump(dict(schema=1,projects=dict(art=limit))))
+            self.assertEqual(self.questions()['questions'][0]['state'],'unavailable')
+            with self.assertRaises(ValueError):
+                self.run.answer(self.response(q))
+            self.assertEqual(self.child_checkpoint(),before)
+        rules.unlink()
+        self.assertEqual(self.run.answer(self.response(q))['status'],'delivered')
+
     def test_owner_releases_child(self):
         self.check_release(False)
 

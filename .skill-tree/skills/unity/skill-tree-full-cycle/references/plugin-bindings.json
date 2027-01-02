@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "aec21d2777d12911943dfab916f06f0b6591ebea53f8804e061a99b844043911",
+  "identity": "e594c195b39da5976a09446d8ccb00a9c8fc50ca5302d903157766dec35e3727",
   "operation": "skill-tree-full-cycle",
   "operations": {
     "skill-tree-2d": {
@@ -3867,7 +3867,7 @@
     "scripts/decision-governance.py": "63d054fc839af072c3ce3b26b8cccc4e6c85ec3515f32cf4056b6f89959f7bff",
     "scripts/decision-orchestration.py": "45020e6a3ad25c02195d910872e5bf3c449fec23c2db0032d8305e67f306c219",
     "scripts/development-policies.js": "9d3036e0dd2b2aaf070f3ec92f9e1d6d6830fe35cd8ebb1a78135c3ad792a2fd",
-    "scripts/director-dispatch.py": "ce89529628898fa0998bf0e9fe366cc4ff1c42383ddd1735fbac46f7e8e234a8",
+    "scripts/director-dispatch.py": "501e659b0e7aa25c54521c59d755d4e41e210689c14ba9d5f28e7fa056b3c991",
     "scripts/director-plans.py": "a7a10d9662c66dd15a3c5d9166106fdbba2b81783dfd0c19e780680c5f979a89",
     "scripts/director-project-routing.py": "e49095f5cd5b14a579eed5c2226b3d914cd83c6cb3b538d246a6840adb745058",
     "scripts/director-state.py": "4bcf5739f110018bfd1f40c9e188b027c7610e0205b766daa207bc39148cc597",

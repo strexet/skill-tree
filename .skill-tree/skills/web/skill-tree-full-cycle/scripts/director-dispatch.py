@@ -520,6 +520,20 @@ def current_inputs(store, route, plan):
              'Director plugin bindings changed. Review a fresh plan')
 
 
+def matches_grant(delivery, grant):
+    current = delivery.get('authorization')
+    if 'directed_authorization' in delivery and delivery['directed_authorization'] != grant:
+        return False
+    if current == grant:
+        return True
+    # PR initialization retains the instruction digest instead of the raw instruction.
+    return (isinstance(grant, dict) and grant.get('pr') is True
+            and isinstance(current,dict) and type(current.get('merge')) is bool and current.get('pr') is True
+            and bool(re.fullmatch(r'\.skill-tree/history/publications/pub-[0-9a-f]{32}\.json',
+                                  delivery.get('publication') or ''))
+            and current == wf.extension_review_helper().retarget_pr_authorization(grant))
+
+
 def guard_ready(store, run, action, target):
     route = run.get('director_ready')
     _require(isinstance(route, dict) and _digest(route) == run.get('director_ready_sha256'),
@@ -527,7 +541,7 @@ def guard_ready(store, run, action, target):
     binding = route['binding']
     _require(wf.ready_director_route(Path(route['home']), binding['project_id'], binding['ready_scope']) == binding
              and route['snapshot'] == run['snapshot'] and route['branch'] == run['workspace']['branch']
-             and run['delivery']['authorization'] == route['grant'], 'Director Ready scope, branch or grant changed')
+             and matches_grant(run['delivery'], route['grant']), 'Director Ready scope, branch or grant changed')
     current_inputs(store, route, route)
     review = route['review']
     _require(review['verdict'] in ('go','warning'), 'Review the registered Ready route before continuing')
@@ -575,8 +589,7 @@ def guard_route(store, run, action, *, target=None):
                  and original['delivery']['directed_remote']==run['delivery']['directed_remote'],
                  'Restore the exact grouped child and remote')
     _require(all(original.get(k) == run.get(k) for k in ('mode', 'snapshot', 'implementation_operation'))
-             and original.get('delivery', {}).get('authorization') == run.get('delivery', {}).get(
-                 'directed_authorization' if 'ready_group' in route else 'authorization'),
+             and matches_grant(run.get('delivery', {}), original.get('delivery', {}).get('authorization')),
              'Director route skill, task scope or grant changed')
     plan = assignment['executor_plan']
     _require(_digest(plan) == assignment['accepted_revision']

@@ -79,6 +79,22 @@ class ReadyCycleTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'frozen assignment'):
             self.start(grouped,director_ready=binding)
         self.assertFalse(store.load()['run_registry']['claims'])
+        helper = wf.director_dispatch_helper()
+        grant = dict(pr=True, merge=False, target_branch='main', owner_instruction='Open a PR only.')
+        step = dict(action='publish', actor='coordinator', skill='skill-tree-pr-review-cycle', gate='pr-grant')
+        route = dict(home=str(home), binding=launch['director_ready'], grant=grant, snapshot=plan['task_ids'],
+                     branch='feature/page', rules_root=str(home), rules_sha256=None, plugins=helper.route_plugins(self.root),
+                     review=dict(verdict='go', expected=dict(steps=[step]), review_sha256='a'*64))
+        run = dict(director_ready=route, director_ready_sha256=helper._digest(route), snapshot=route['snapshot'],
+                   workspace=dict(branch=route['branch']), delivery=dict(authorization=grant))
+        helper.guard_route(store,run,'publish',target='main')
+        auth = wf.extension_review_helper().retarget_pr_authorization(grant)
+        run['delivery'].update(authorization=auth,publication='.skill-tree/history/publications/pub-'+'b'*32+'.json')
+        helper.guard_route(store,run,'publish',target='main')
+        for change in (dict(instruction_digest='f'*64),dict(merge=True),dict(target_branch='develop')):
+            run['delivery']['authorization'] = dict(auth,**change)
+            with self.assertRaises(ValueError):
+                helper.guard_route(store,run,'publish',target='main')
         registry = home/'.skill-tree/director/registry.json'
         registry.write_text(registry.read_text().replace('"launch"','"status"'))
         with self.assertRaises(ValueError):
