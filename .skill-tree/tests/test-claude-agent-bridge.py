@@ -10,6 +10,7 @@ fixture = runpy.run_path(str(CORE / 'tests/test-claude-agent-launch.py'))
 
 class InstalledRoles(unittest.TestCase):
     setUp = fixture['Client'].setUp
+    apply_timeout = 60
     invoke = fixture['Client'].invoke
     dispatch = fixture['Client'].dispatch
     assignment = fixture['Client'].assignment

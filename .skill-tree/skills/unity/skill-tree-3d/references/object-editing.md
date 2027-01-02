@@ -195,3 +195,17 @@ Use `step=matte` and `material` of `hair`, `fur`, `fabric` or `glass`. Pin an op
 Prefer a retained straight RGBA `layer` with the matching clean `background`. Otherwise supply the clean background and a registered `pair` with another flattened `source` and contrasting clean `background`. The two observations must differ only in the background and use the same sample space. The solver estimates coverage from the color differences and removes background color. With a single plate, review the estimate and supply a grayscale `correction` to replace changed alpha samples. Rerun from the pinned source.
 
 Inspect `cutout`, `mask`, `dark`, `light` and `uncertainty`. White uncertainty marks weak evidence such as low coverage, single plate estimates, mismatched composites or glass. A refracting surface needs a new render or separate review. An optional held out `truth` layer measures lost pixels, false opacity, mean alpha error and mean worst channel error on partial edges over black and white in byte units. Reject a contaminated or opaque extraction for exact use. No report grants artistic approval.
+
+### Reopen retained studies
+
+Use the shared objects operation with `step` set to `replay`. Select one parent directory
+as the command root and one child `folder` as the relocated evidence directory. Supply the
+`study` identifier and a `manifest` file pin relative to the parent. Keep the folder choice
+outside the portable manifest. No previous session variables or automatic folder search apply.
+
+The schema 1 manifest contains `study` and three nonempty lists of distinct file pins
+(`path`, `sha256`) relative to the evidence directory. Pin original inputs in `samples`,
+required host evidence in `native` and prior reports or outputs in `results`. For hidden
+areas include the original visible layer, revealed pixels and coverage masks. For transparent
+mattes include the supplied backgrounds, truth and uncertainty results. Reopen all verified
+files before comparing measurements. A valid digest alone cannot establish visual quality.

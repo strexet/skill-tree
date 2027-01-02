@@ -1001,7 +1001,8 @@ class Store:
         value={'format':FORMAT,'source_hash':digest(text.encode()),'schema':2,'tasks':task_index(tasks),'active_run':None,'task_progress':{}}
         self.owned('.skill-tree/documents/future.json')
         if self.state.exists():
-            old=json.loads(self.state.read_text())
+            checkpoint = self.state.read_bytes()
+            old=json.loads(checkpoint)
             if old.get('format')!=FORMAT or old.get('schema') not in {2,3} or not isinstance(old.get('tasks'),list) or 'active_run' not in old: raise WorkflowError('Unsupported checkpoint; reinstall and run explicit setup')
             if old['schema']==3 and not old.get('run_registry'):raise WorkflowError('Schema 3 requires the run registry; explicit recovery required')
             if old['schema']==2 and old.get('run_registry'):raise WorkflowError('Unfinalized run registry requires explicit workspace-setup confirm_queue_id')
@@ -1017,7 +1018,14 @@ class Store:
             else:value=workspaces.project(self,value)
             for retained in historical_runs(value.get('run_registry',{})).values():validate_run(retained)
             value['task_progress']=old.get('task_progress')
-            validate_progress(value,tasks,self.completed_outcome_ids())
+            try:
+                validate_progress(value,tasks,self.completed_outcome_ids())
+            except WorkflowError as error:
+                # A reader can see the next writer's progress after reading the prior queue.
+                # Preserve the original diagnosis for a stable, invalid checkpoint.
+                if self.text() != text or file_hash(self.state) != digest(checkpoint):
+                    raise WorkflowError('Queue or checkpoint changed. Repeat the read before continuing.') from error
+                raise
         return value
     def outcome_projection(self):
         path = self.owned(OUTCOME_LEDGER)
@@ -3326,7 +3334,7 @@ def selected_context(store, request):
     return result
 
 
-def parallel_status(store, ids=()):
+def parallel_status(store, ids=(), observation=None):
     helper=Path(__file__).with_name('parallel-preview.py')
     if not helper.is_file():
         return {'state':'unavailable','reason':'Use the Full Cycle package for parallel analysis'}
@@ -3337,7 +3345,7 @@ def parallel_status(store, ids=()):
         except (ValueError,OSError):
             config={}
         limit=min(config.get('worker_cap',8),config.get('slots',8))
-        return planner.preview(store,limit,ids)['parallel']
+        return planner.preview(store,limit,ids,observation=observation)['parallel']
     except (ValueError,OSError,KeyError,TypeError) as error:
         return {'state':'unavailable','reason':str(error)}
 
@@ -3417,7 +3425,8 @@ def task_status(store, request):
               'items': rows, 'ties': ties, 'detail': 'read, decision-trace or history by exact ID'}
     selected_ready=[row['id'] for row in chosen if row['queue']=='Prioritized Next Changes']
     if selected_ready or 'selectors' not in request:
-        result['parallel']=parallel_status(store,selected_ready if 'selectors' in request or 'group' in request else ())
+        result['parallel']=parallel_status(store,selected_ready if 'selectors' in request or 'group' in request else (),
+                                           observation=(text,tasks,state))
     stamp = digest(dump([before, result]).encode())
     if before != observation_generation(store) or before[0] != state['source_hash'] or request.get('expected_snapshot', stamp) != stamp:
         raise WorkflowError('Status changed. Repeat the exact read before continuing.')
@@ -7092,6 +7101,62 @@ def controller_review_identity(store):
     return candidate
 
 
+def require_reviewed_outcomes(run, outcomes):
+    tasks = set(run['admitted_task_ids'])
+    rows = [row for row in outcomes if row.get('run_id') == run['id']]
+    if (not tasks or tasks != set(run['completed_ids']) or tasks != set(run['completion_refs'])
+            or len(rows) != len(tasks) or {row['task_id'] for row in rows} != tasks):
+        raise WorkflowError('Require exactly one outcome per reviewed task')
+    commits = set()
+    for row in rows:
+        receipt = row.get('task_git_commit') or {}
+        commit = receipt.get('commit')
+        if (row['id'] != run['completion_refs'][row['task_id']] or row['disposition'] != 'completed'
+                or not backlog_commit_id(commit) or row.get('commits') != [commit] or commit in commits
+                or not all(receipt.get(key) for key in ('checkout', 'ref', 'tree', 'parent'))):
+            raise WorkflowError('Verify the completed task and its original scoped commit')
+        commits.add(commit)
+
+
+def require_reviewed_receipt(store, run):
+    """Check the immutable completion evidence, without replaying a live controller."""
+    delivery = run['delivery']
+    path = _delivery_receipt_path(run)
+    raw = store.owned(path).read_bytes()
+    if digest(raw) != delivery.get('reviewed_run_receipt_sha256'):
+        raise WorkflowError('Verify the original reviewed completion receipt')
+    store.expect_unchanged(path, digest(raw))
+    frozen = json.loads(raw)
+    if (any(run.get(key) != frozen.get(key) for key in
+            ('id', 'workspace', 'reviewed_local_delivery', 'admitted_task_ids', 'completed_ids', 'completion_refs'))
+            or frozen['delivery'] != {k:v for k,v in delivery.items() if k != 'reviewed_run_receipt_sha256'}):
+        raise WorkflowError('The completed run differs from its frozen review')
+    reviewed = delivery['reviewed_source']
+    launch = run['reviewed_local_delivery']['launch']
+    workspace = run['workspace']
+    head = reviewed['identity']['head']
+    if not backlog_commit_id(head) or launch['head'] != workspace['base_commit']:
+        raise WorkflowError('Require the exact launch and reviewed commits')
+    tree = workspaces.local_git_text(store.root, 'rev-parse', head+'^{tree}')
+    identity = dict(head=head, base_oid=launch['head'], source_digest=digest(tree.encode()))
+    source = dict(repository=workspace['repo_id'], source_ref='refs/heads/'+workspace['branch'],
+                  source_head=head, source_tree=tree)
+    scope = dict(kind='controller', run_id=run['id'], task_ids=run['admitted_task_ids'])
+    helper = owned_module('frozen_review', Path(__file__).with_name('decision-orchestration.py'))
+    try:
+        frame = helper.read(store, reviewed['review_id'])
+        if (frame['orchestration_hash'] != reviewed['review_hash'] or frame['phase'] != 'ready'
+                or frame['identity'] != identity or reviewed['identity'] != identity or reviewed['source'] != source
+                or reviewed['target_ref'] != launch['ref'] or reviewed['review_scope'] != scope
+                or any(frame['context'].get(k) != v for k,v in scope.items())
+                or not frame['checks']['passed'] or helper.open_findings(store, frame)):
+            raise WorkflowError('Require the original clean controller review on the exact source')
+    except helper.OrchestrationError as error:
+        raise WorkflowError(str(error)) from error
+    require_reviewed_outcomes(run, store.outcomes())
+    return head
+
+
 def freeze_reviewed_controller(store, payload):
     inspected=store.load()['active_run']
     if inspected['delivery']['implementation']!='completed':
@@ -9315,10 +9380,12 @@ try {
     environment = workspaces.local_git_environment()
     for name in ('NODE_OPTIONS', 'NODE_PATH'):
         environment.pop(name, None)
+    # Initial setup copies the complete bundle. Verification and refresh keep the shorter bound.
+    timeout = 120 if mode == 'install' and not (preflight or compatible) else 40
     try:
         process = subprocess.run(['node', '-e', program, str(module), str(store.root), mode,
                                   'preflight' if preflight else 'compatible' if compatible else 'initial'],
-                                 input=dump(request), capture_output=True, text=True, timeout=40,
+                                 input=dump(request), capture_output=True, text=True, timeout=timeout,
                                  env=environment)
     except (OSError, subprocess.TimeoutExpired) as error:
         if isinstance(error, subprocess.TimeoutExpired) and not compatible and not preflight:
@@ -12679,9 +12746,23 @@ def retained_local_check_deadline(store, origin, binding, attempt):
     if not attempt.get('local_launch') or not binding:
         return None
     path=local_check_deadline_path(attempt)
+    # The canonical receipt participates in the queue writer's read set.
+    # Older attempts have only this receipt. Never substitute different local bytes.
     try:
-        raw=read_check_artifact(store.root,path,LOCAL_CHECK_DEADLINE_LIMIT)
-    except (OSError,WorkflowError):
+        raw = read_check_artifact(store.root, path, LOCAL_CHECK_DEADLINE_LIMIT)
+    except (OSError, WorkflowError):
+        raw = None
+    if store.source_root != store.root:
+        try:
+            local = read_check_artifact(store.source_root, path, LOCAL_CHECK_DEADLINE_LIMIT)
+        except FileNotFoundError:
+            pass
+        except (OSError, WorkflowError) as error:
+            raise WorkflowError('The original local check deadline diagnostic changed') from error
+        else:
+            if local != raw:
+                raise WorkflowError('The original local check deadline diagnostic changed')
+    if raw is None:
         return None
     identity=local_check_deadline_identity(origin,binding['process_group'],attempt)
     if parse_local_check_deadline(raw,identity) is not None:
@@ -12697,13 +12778,20 @@ def persist_local_check_deadline(store, selection, attempt, process_group, repor
     document=parse_local_check_deadline(report,local_check_deadline_identity(origin,process_group,attempt))
     if document is None:
         return 'The original runner sent an incomplete or invalid deadline diagnostic.',None
-    try:
-        reference=local_check_output(store.root,local_check_deadline_path(attempt),document)
-    except FileExistsError:
-        reference=retained_local_check_deadline(store,origin,{'process_group':process_group},attempt)
-        return (None,reference) if reference else ('The retained deadline diagnostic differs from the original attempt.',None)
-    except (OSError,WorkflowError) as error:
-        return str(error),None
+    path = local_check_deadline_path(attempt)
+    encoded = dump(document).encode()
+    reference = {'path':path, 'sha256':digest(encoded)}
+    # Keep the canonical immutable copy even if the linked checkout disappears.
+    # A replay can finish a missing copy but cannot replace an existing file.
+    for root in dict.fromkeys((store.root, store.source_root)):
+        try:
+            try:
+                local_check_output(root, path, document)
+            except FileExistsError:
+                if read_check_artifact(root, path, LOCAL_CHECK_DEADLINE_LIMIT) != encoded:
+                    return 'The retained deadline diagnostic differs from the original attempt.',None
+        except (OSError,WorkflowError) as error:
+            return str(error),None
     return None,reference
 
 
@@ -12972,6 +13060,40 @@ def local_wait_reference(observation, attempt, deadline):
     return reference
 
 
+def local_check_deadline_limit(store, check, recipe, profile):
+    """Only the admitted Python suite can opt into a longer local run."""
+    name = check['recipe_id']
+    default = 3600
+    if name != 'script-test-py':
+        return default
+    declared = profile.get('recipes', {}).get(name, {})
+    for spec in (declared, recipe):
+        if (spec.get('lane') != 'unit' or spec.get('argv') != ['npm', 'run', 'test:py']
+                or 'package.json' not in spec.get('input_paths', ())):
+            return default
+    expected = profile.get('inputs', {}).get('package.json')
+    if not expected:
+        return default
+    try:
+        raw = binding_path(store.source_root, 'package.json').read_bytes()
+        if digest(raw) != expected:
+            return default
+        command = json.loads(raw)['scripts']['test:py']
+    except (OSError, KeyError, TypeError, ValueError):
+        return default
+    if (isinstance(command, str) and command.strip()
+            and digest(command.encode()) == declared.get('command_digest') == recipe.get('command_digest')):
+        return 7200
+    return default
+
+
+def validate_local_check_window(remaining, reserve, limit):
+    if remaining > limit:
+        raise WorkflowError(f'The selected local check allows at most {limit} seconds including cleanup')
+    if type(reserve) not in {int,float} or not 0 < reserve < remaining:
+        raise WorkflowError('Supply local execution authorization and a deadline with a positive cleanup reserve')
+
+
 def run_check(store,payload):
     selection_keys={'task_id','check_id','action'}
     if (not isinstance(payload,dict) or not valid_id(payload.get('task_id'),'T')
@@ -13086,17 +13208,19 @@ def run_check(store,payload):
                                else 'Continue current task validation.'}
     local_check_selected(store,state,task,check)
     launch_plan=local_check_launch(store,state,check,recipe,snapshot,profile_path,profile_hash)
+    limit = local_check_deadline_limit(store, check, recipe, profile)
     launch_sha256=digest(dump({'run_id':store.run_id,**selection,'launch':launch_plan}).encode())
     if action=='inspect':
         return {**handoff,'status':'due','requirements':requirements,'launch_sha256':launch_sha256,
+                'max_deadline_seconds':limit,
                 'next_action':'Run this exact local check with a deadline and cleanup reserve.'}
     if 'expected_launch_sha256' in payload and payload['expected_launch_sha256']!=launch_sha256:
         raise WorkflowError('The inspected local check or its inputs changed before launch')
     deadline=check_runner_timestamp(payload['deadline_utc'])
     reserve=payload['cleanup_seconds']
     remaining=(deadline-datetime.now(timezone.utc)).total_seconds()
-    if (type(reserve) not in {int,float} or not 0<reserve<remaining<=3600
-            or not isinstance(payload['authorization'],str) or not payload['authorization'].strip()):
+    validate_local_check_window(remaining, reserve, limit)
+    if not isinstance(payload['authorization'],str) or not payload['authorization'].strip():
         raise WorkflowError('Supply local execution authorization and a deadline with a positive cleanup reserve')
     launch={'assertion':check['assertion'],'cheaper_evidence_insufficient':'An executed check supplies current task evidence.',
             'authorization':payload['authorization'],'project_root':str(store.source_root),
@@ -16133,7 +16257,17 @@ def full_cycle_wave_preview(store, state, ledger):
         if not any(row['slot']==slot for row in active):
             generation = 1+len(ledger['slots'].get(str(slot),[]))
             openings.append({'slot':slot,'generation':generation,'worktree':str(wave_worker_path(store,slot,generation))})
-    for slot,row in zip(openings,selected):
+    # A retried task continues its failed slot lineage when that slot is open.
+    retry_slots={r['task_id']:int(slot) for slot,attempts in ledger['slots'].items() for r in attempts[-1:] if wave_retried(r)}
+    unplaced=[]
+    for row in selected:
+        opening=next((item for item in openings if item['slot']==retry_slots.get(row['id'])),None)
+        if opening:
+            openings.remove(opening)
+            row.update(opening)
+        else:
+            unplaced.append(row)
+    for slot,row in zip(openings,unplaced):
         row.update(slot)
     return {'run_id':run['id'],'head':head,'selected':selected,'held':held,
             'shared_context':{'base':run['workspace']['base_commit'],'revision':head,

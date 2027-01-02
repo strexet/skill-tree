@@ -330,6 +330,8 @@ def valid_camera_rig(rig, views, space):
         directions[role] = ray
         lateral, depth, height = (camera_dot(ray, axis) for axis in axes)
         if ((role == "left" and lateral > -.9) or (role == "right" and lateral < .9)
+                or (role == "front" and depth < .9) or (role == "rear" and depth > -.9)
+                or (role == "close" and abs(height) > .85)
                 or (role == "underside" and height > -.9)
                 or (role == "oblique" and min(abs(lateral), abs(depth)) < .35)):
             return False
@@ -471,8 +473,12 @@ def plant_intervals(contact, span):
 
 def unity_motion_scope(scope, clips, shots):
     fields = {"views", "ranges", "cases", "regions", "rigs"}
-    if (not isinstance(scope, dict) or not fields <= set(scope) <= fields | {"blend-holds"}
+    if (not isinstance(scope, dict) or not fields <= set(scope) <= fields | {"blend-holds", "attachments"}
             or not isinstance(scope["cases"], dict)):
+        return False
+    if "attachments" in scope and (not attachment_spec(scope["attachments"])
+                                   or not isinstance(scope.get("views"), dict)
+                                   or not GEAR_VIEWS <= scope["views"].keys()):
         return False
     cases = scope["cases"]
     playback = {k: scope[k] for k in ("views", "ranges", "rigs", "regions")}
@@ -536,6 +542,152 @@ def valid_blend_intervals(scope, pure):
     return covered == {case for case, row in scope["cases"].items() if row["kind"] == "hold"}
 
 
+def pose_clock_failure(clock, span, views, *, kind="clip"):
+    """Match post-skin landmarks against the same camera at each quarter-frame tick."""
+    if not named_map(clock, {"seconds", "samples"}):
+        return "missing-clock"
+    seconds, rows = clock["seconds"], clock["samples"]
+    first, last = span["start"] * 4, span["end"] * 4
+    if not number(seconds) or seconds <= 0 or span["fps"] <= 0:
+        return "duration"
+    if kind == "clip" and span["loop"] and not isclose((last-first)/(4*span["fps"]), seconds, abs_tol=.0001):
+        return "loop-duration"
+    if not isinstance(rows, list) or len(rows) != last-first+1:
+        return "missing-samples"
+    previous = -1
+    for tick, row in enumerate(rows, first):
+        if (not isinstance(row, dict) or type(row.get("tick")) is not int or row["tick"] != tick
+                or type(row.get("engine")) is not int or row["engine"] <= previous):
+            return f"all/{tick}/engine"
+        previous = row["engine"]
+        # The clock is unwrapped relative to the beginning of this planned interval.
+        expected = (tick-first) / (4 * span["fps"]) / seconds
+        if not number(expected) or any(not number(row.get(k)) or abs(row[k]-expected) > 1e-4
+                                       for k in ("time", "refreshed")):
+            return f"all/{tick}/clock"
+        if not named_map(row.get("views"), views):
+            return f"all/{tick}/missing-camera"
+        for role, shot in views.items():
+            observation = row["views"][role]
+            if (not isinstance(observation, dict) or observation.get("shot") != shot
+                    or any(not isinstance(observation.get(k), list) or len(observation[k]) != 2
+                           or not all(number(x) and x >= 0 for x in observation[k])
+                           for k in ("visible", "projected"))):
+                return f"{role}/{tick}/missing-landmark"
+    for i, row in enumerate(rows):
+        neighbors = [j for j in (i-1, i+1) if 0 <= j < len(rows)]
+        if span["loop"] and len(rows) > 2:
+            if i == 0:
+                neighbors.append(len(rows)-2)
+            elif i == len(rows)-1:
+                neighbors.append(1)
+        for role, observation in row["views"].items():
+            x, y = observation["visible"]
+
+            def error(index):
+                u, v = rows[index]["views"][role]["projected"]
+                return hypot(u-x, v-y)
+
+            current = error(i)
+            if any(error(j) <= 2 and error(j)+0.5 < current for j in neighbors):
+                return f"{role}/{i+first}/adjacent-pose"
+            if current > 2:
+                return f"{role}/{i+first}/mismatch"
+    return None
+
+
+GEAR_VIEWS = {"left", "right", "front", "rear", "oblique", "close"}
+
+
+def attachment_spec(parts):
+    limits = {"mm", "degrees", "slide", "depth", "pixels"}
+    return isinstance(parts, dict) and bool(parts) and all(
+        key.strip() and named_map(spec, limits | {"kind"})
+        and spec["kind"] in ("rigid", "articulated", "deforming")
+        and all(number(spec[f]) and spec[f] >= 0 for f in limits)
+        for key, spec in parts.items())
+
+
+def attachment_failure(parts, samples):
+    """Separate evaluated socket/contact errors from visibility and rendering errors."""
+    if not attachment_spec(parts) or not samples:
+        return "missing-contract"
+    seen = {key: set() for key in parts}
+    detail, previous = {}, {}
+    for row in samples:
+        tick = row["tick"]
+        if not named_map(row.get("attachments"), parts):
+            return f"coverage/{tick}"
+        for key, spec in parts.items():
+            value = row["attachments"][key]
+            prefix = f"{key}/{tick}/"
+            if not isinstance(value, dict) or not named_map(value.get("views"), GEAR_VIEWS):
+                return prefix+"coverage"
+            lod = value.get("lod")
+            if not isinstance(lod, str) or not lod.strip() or detail.setdefault(key, lod) != lod:
+                return prefix+"detail"
+            for field, failure in (("mm", "rig"), ("degrees", "rig"), ("slide", "sliding"),
+                                   ("depth", "penetration")):
+                if not number(value.get(field)) or value[field] < 0:
+                    return prefix+"measurement"
+                if value[field] > spec[field]:
+                    return prefix+failure
+            visible = 0
+            for role, view in value["views"].items():
+                if view is None:
+                    previous.pop((key, role), None)
+                    continue
+                if (not named_map(view, {"projected", "visible"})
+                        or any(not isinstance(p, list) or len(p) != 2 or not all(number(x) and x >= 0 for x in p)
+                               for p in view.values())):
+                    return prefix+"coverage/"+role
+                seen[key].add(role)
+                visible += 1
+                residual = tuple(x-y for x, y in zip(view["visible"], view["projected"]))
+                prior = previous.get((key, role), residual)
+                if (hypot(*residual) > spec["pixels"]
+                        or hypot(*(x-y for x, y in zip(residual, prior))) > spec["pixels"]):
+                    return prefix+"capture/"+role
+                previous[key, role] = residual
+            if not visible:
+                return prefix+"occluded"
+    for key, roles in seen.items():
+        if roles != GEAR_VIEWS:
+            return f"{key}/coverage/{min(GEAR_VIEWS-roles)}"
+    return None
+
+
+def rendered_clock(root, workshop, clips, clock):
+    """Match every slow-frame hash and viewport against the decoded video in the same submission."""
+    for role, view in clips["views"].items():
+        path = workshop.rooted(root, view["slow"]["video"]["path"])
+        try:
+            proc = subprocess.run(["ffmpeg", "-v", "error", "-xerror", "-protocol_whitelist", "file,pipe",
+                                   "-i", str(path), "-map", "0:v:0", "-fps_mode", "passthrough", "-pix_fmt", "rgba",
+                                   "-f", "framehash", "-hash", "sha256", "pipe:1"],
+                                  capture_output=True, timeout=60, check=True, text=True)
+            lines = proc.stdout.splitlines()
+            width, height = map(int, next(line for line in lines if line.startswith("#dimensions")).split()[-1].split("x"))
+            frames = [line.split(",")[-1].strip() for line in lines if not line.startswith("#")]
+        except (OSError, ValueError, StopIteration, subprocess.SubprocessError):
+            return f"{role}/decode"
+        if len(frames) != len(clock["samples"]):
+            return f"{role}/coverage"
+        for row, frame in zip(clock["samples"], frames):
+            obs = row["views"][role]
+            def in_frame(points):
+                return all(0 <= points[k][0] < width and 0 <= points[k][1] < height
+                           for k in ("projected", "visible"))
+
+            if obs.get("rgba_sha256") != frame or not in_frame(obs):
+                return f"{role}/{row['tick']}/render"
+            for key, part in row.get("attachments", {}).items():
+                points = part["views"].get(role)
+                if points is not None and not in_frame(points):
+                    return f"{role}/{row['tick']}/equipment/{key}"
+    return None
+
+
 def unity_motion_checks(root, workshop, artifacts, observations, packet, *, verify_media):
     scope = packet["requirements"]["unity-motion-review"]
     capture = load_observation(root, workshop, observations.get("unity-motion-capture"))
@@ -561,6 +713,20 @@ def unity_motion_checks(root, workshop, artifacts, observations, packet, *, veri
             media = (trace.get("kind") == "unity-motion-trace" and trace.get("scene") == artifacts["scene"]
                      and trace.get("case") == case)
             if media:
+                clock = trace.get("pose-clock")
+                if verify_media or clock is not None or "attachments" in scope:
+                    fault = pose_clock_failure(clock, scope["ranges"][case], scope["views"],
+                                               kind=scope["cases"][case]["kind"])
+                    category = "recapture"
+                    if not fault and ("attachments" in scope or any("attachments" in r for r in clock["samples"])):
+                        fault = attachment_failure(scope.get("attachments"), clock["samples"])
+                        if fault:
+                            category = "equipment"
+                    if not fault and verify_media:
+                        fault = rendered_clock(root, workshop, capture["clips"][case], clock)
+                    if fault:
+                        result[f"unity-{category}-{case}/{fault}"] = False
+                        result["unity-motion-capture"] = False
                 failure = contact_failure(trace.get("frames"), scope["ranges"][case], scope["cases"][case]["contact"])
                 if failure:
                     category, reason, patch, tick = failure
@@ -1083,6 +1249,47 @@ def garment_regions(name, spec, inputs, constraints, require):
             and len({c["path"] for c in body}) == len(body), "Assign explicit body capsules")
 
 
+def particle_clearance(particles, a, b, radius):
+    """Minimum signed point-to-capsule distance in mm and corresponding vertex."""
+    direction = [y-x for x, y in zip(a, b)]
+    norm = sum(x*x for x in direction)
+
+    def distance(point):
+        delta = [x-y for x, y in zip(point, a)]
+        t = sum(x*y for x, y in zip(delta, direction))/norm if norm else 0
+        t = max(0, min(1, t))
+        return 1000*(hypot(*(x-t*y for x, y in zip(delta, direction)))-radius)
+
+    return min((distance(p), i) for i, p in enumerate(particles))
+
+
+def garment_clearance(take, constraints, depths, require):
+    geometry = take.get("geometry")
+    names = [c["path"] for c in constraints["colliders"]]
+    require(isinstance(geometry, list) and len(geometry) == len(depths), "Capture every garment sample")
+
+    def point(p):
+        return isinstance(p, list) and len(p) == 3 and all(number(x) and abs(x) < 1e9 for x in p)
+
+    worst = None
+    for frame, (row, reported) in enumerate(zip(geometry, depths), take["first"]):
+        require(isinstance(row, dict) and type(row.get("frame")) is int and row["frame"] == frame
+                and named_map(row.get("capsules"), names) and isinstance(row.get("particles"), list)
+                and len(row["particles"]) == constraints["vertices"] and all(map(point, row["particles"])),
+                f"Match garment geometry at frame {frame}")
+        minimum = None
+        for name, capsule in row["capsules"].items():
+            require(isinstance(capsule, list) and len(capsule) == 3 and point(capsule[0]) and point(capsule[1])
+                    and number(capsule[2]) and 0 < capsule[2] < 1e9, f"Invalid capsule {name}")
+            mm, index = particle_clearance(row["particles"], *capsule)
+            minimum = mm if minimum is None else min(minimum, mm)
+            if worst is None or mm < worst["clearance_mm"]:
+                worst = dict(clearance_mm=mm, particle=index, collider=name, frame=frame,
+                             seconds=(frame-take["first"])/take["fps"])
+        require(abs(reported-max(0, -minimum)) <= .001, f"Correct penetration depth at frame {frame}")
+    return worst
+
+
 def garment_trial(name, spec, trial, read, keep, require, verify):
     require(bool(spec["free"]) and isinstance(trial, dict)
             and {"inputs", "takes"} <= trial.keys() <= {"inputs", "takes", "review", "target", "players"},
@@ -1091,12 +1298,14 @@ def garment_trial(name, spec, trial, read, keep, require, verify):
     require(named_map(inputs, ("mesh", "motion", "scene", "camera", "constraints", "export")), "Match all study inputs")
     for pin in inputs.values():
         keep(pin)
-    garment_regions(name, spec, inputs, read(inputs["constraints"]), require)
+    constraints = read(inputs["constraints"])
+    garment_regions(name, spec, inputs, constraints, require)
     baseline = spec["baseline"]
     modes = (baseline, "cloth")
     takes = trial["takes"]
     require(named_map(takes, modes), "Compare the baseline and Cloth")
     stats, clocks, captures = {}, set(), set()
+    baseline_body = None
     for mode in modes:
         take = read(takes[mode])
         samples = take["samples"]
@@ -1113,7 +1322,18 @@ def garment_trial(name, spec, trial, read, keep, require, verify):
                     for row in samples), "Record pin error, drape, penetration and motion in mm")
         pin, drape, depth, step = zip(*samples)
         require(number(sum(drape)), "Invalid garment displacement")
-        stats[mode] = dict(pin_mm=max(pin), drape_mm=sum(drape)/len(drape), depth_mm=max(depth),
+        worst = garment_clearance(take, constraints, depth, require)
+        body = [frame["capsules"] for frame in take["geometry"]]
+        if baseline_body is None:
+            baseline_body = body
+        else:
+            require(len(body) == len(baseline_body) and all(
+                abs(x-y) <= 1e-6 for first, second in zip(baseline_body, body) for key in first
+                for x, y in zip([*first[key][0], *first[key][1], first[key][2]],
+                                [*second[key][0], *second[key][1], second[key][2]])),
+                "Match the world body trajectory in both takes")
+        stats[mode] = dict(pin_mm=max(pin), drape_mm=sum(drape)/len(drape), depth_mm=max(0, -worst["clearance_mm"]),
+                           worst=worst,
                            step_mm=max(step))
     require(len(clocks) == 1 and len(captures) == 2, "Match clocks and capture both garment versions")
     target = trial.get("target", {})
@@ -1142,7 +1362,7 @@ def garment_trial(name, spec, trial, read, keep, require, verify):
         require(len(builds) == 2, "Use distinct Player builds")
         result.update(p95_ms=costs, delta_ms=costs["cloth"]-costs[baseline])
     sim = stats["cloth"]
-    if any(row["pin_mm"] > 2 or row["depth_mm"] > 2 or row["step_mm"] > 100 for row in stats.values()):
+    if any(row["pin_mm"] > 2 or row["depth_mm"] > 2 + 1e-9 or row["step_mm"] > 100 for row in stats.values()):
         reason = "unstable"
     elif not preferred or sim["drape_mm"] <= stats[baseline]["drape_mm"]:
         reason = "awaiting-review" if "review" not in trial else "no-benefit"
@@ -1201,6 +1421,159 @@ def cloth_operation(root, request, objects, workshop):
 OBJECT_OPERATIONS = {'unity': unity_job, 'cloth': cloth_operation}
 
 
+def vegetation_overlap(bounds, center, axes):
+    """Closed world envelope versus an oriented obstacle, including grazing."""
+    def dot(u, v):
+        return sum(a*b for a, b in zip(u, v))
+
+    def cross(a, b):
+        return tuple(a[i-2]*b[i-1]-a[i-1]*b[i-2] for i in range(3))
+
+    world = ((1, 0, 0), (0, 1, 0), (0, 0, 1))
+    extent = [(b-a)/2 for a, b in zip(bounds, bounds[3:])]
+    delta = [a+r-c for a, r, c in zip(bounds, extent, center)]
+    for axis in (*world, *axes, *(cross(a, b) for a in axes for b in world)):
+        radius = sum(abs(dot(axis, v)) for v in axes) + sum(abs(x)*r for x, r in zip(axis, extent))
+        if abs(dot(axis, delta)) > radius + 1e-9:
+            return False
+    return True
+
+
+def canopy_anchor(group):
+    apex = group.get("apexXZ")
+    return isinstance(apex, list) and len(apex) == 2 and all(map(number, apex))
+
+
+def vegetation_issue(rows):
+    """Run after identity and grouping checks, first on proposed then reopened geometry."""
+    def valid(box):
+        return (isinstance(box, list) and len(box) == 6 and all(map(number, box))
+                and all(x < y for x, y in zip(box, box[3:])))
+
+    def matches(a, b):
+        return valid(a) and valid(b) and all(abs(x-y) <= 1e-5 for x, y in zip(a, b))
+
+    trunks = {r["id"]: [(r["bounds"][i]+r["bounds"][i+3])/2 for i in (0, 2)]
+              for r in rows if r["role"] == "trunk"}
+    obstacles = []
+    for row in rows:
+        if row["role"] not in ("obstacle", "rock", "lamp"):
+            continue
+        box = row["bounds"]
+        half = [(b-a)/2 for a, b in zip(box, box[3:])]
+        center = [a+r for a, r in zip(box, half)]
+        axes = row.get("axes", [[half[i] if i == j else 0 for j in range(3)] for i in range(3)])
+        if (not valid(box) or not isinstance(axes, list) or len(axes) != 3
+                or not all(isinstance(v, list) and len(v) == 3 and all(map(number, v))
+                           and hypot(*v) > 0 for v in axes)
+                or any(abs(sum(x*y for x, y in zip(u, v))) > 1e-5*hypot(*u)*hypot(*v)
+                       for i, u in enumerate(axes) for v in axes[:i])
+                or any(abs(sum(map(abs, column))-r) > 1e-5 for column, r in zip(zip(*axes), half))):
+            return f"unsupported obstacle {row['id']}"
+        obstacles.append((row["id"], center, axes))
+
+    for row in rows:
+        key, role = row["id"], row["role"]
+        if role not in ("trunk", "canopy", "lamp"):
+            continue
+        if not isinstance(row.get("reason"), str) or not row["reason"].strip() or row.get("support") is not True:
+            return f"restore placement reason and support {key}"
+        if not matches(row["bounds"], row.get("proxy")):
+            return f"review changed proxy proportions or spacing {key}"
+        if role == "lamp":
+            continue
+        volumes = [(key, row["bounds"])]
+        if role == "canopy":
+            groups = row.get("groups")
+            if (not isinstance(groups, list) or len(groups) != len(row["trunks"])
+                    or not all(isinstance(g, dict) and valid(g.get("bounds")) for g in groups)):
+                return f"unsupported canopy groups {key}"
+            volumes = [(name, g["bounds"]) for name, g in zip(row["trunks"], groups)]
+            for (tree, box), group in zip(volumes, groups):
+                if not canopy_anchor(group):
+                    return f"check canopy anchor {tree}"
+                x, z = group["apexXZ"]
+                candidates = [name for name, (tx, tz) in trunks.items() if hypot(x-tx, z-tz) <= 1e-5]
+                if candidates != [tree] or not (box[0] <= x <= box[3] and box[2] <= z <= box[5]):
+                    return f"check canopy anchor {tree}"
+            union = [(min if i < 3 else max)(b[i] for _, b in volumes) for i in range(6)]
+            if not matches(union, row["bounds"]):
+                return f"incomplete canopy {key}"
+        for tree, box in volumes:
+            for obstacle, center, axes in obstacles:
+                if vegetation_overlap(box, center, axes):
+                    return f"review {role} {tree} against {obstacle}"
+    return None
+
+
+def location_issue(plan, reopened=None, probes=None):
+    """Compare final world-space records keyed by local scene and prefab IDs."""
+    def index(rows):
+        if not isinstance(rows, list) or not rows:
+            return "missing inventory"
+        result, trunks = {}, []
+        for row in rows:
+            if not isinstance(row, dict) or not all(isinstance(row.get(k), str) and row[k].strip()
+                                                    for k in ("id", "role", "mesh")):
+                return "missing instance"
+            key, box = row["id"], row.get("bounds")
+            if row["role"] not in ("ground", "nonblocking", "rock", "obstacle", "trunk", "canopy", "lamp"):
+                return f"unknown role {key}"
+            if key in result:
+                return f"duplicate {key}"
+            if (not isinstance(box, list) or len(box) != 6 or not all(map(number, box))
+                    or any(a > b for a, b in zip(box, box[3:]))):
+                return f"invalid bounds {key}"
+            result[key] = row
+            if row["role"] == "canopy":
+                group = row.get("trunks")
+                if (not isinstance(group, list) or not group or not all(isinstance(g, str) for g in group)
+                        or not all(type(row.get(k)) is int and row[k] > 0 for k in ("tiers", "perTier", "vertices"))
+                        or row["vertices"] != len(group)*row["tiers"]*row["perTier"]):
+                    return f"tree grouping {key}"
+                trunks.extend(group)
+        if sorted(trunks) != sorted(k for k, v in result.items() if v["role"] == "trunk"):
+            return "tree identity"
+        return result
+
+    expected = index(plan)
+    if isinstance(expected, str):
+        return expected
+    if reopened is None:
+        return None
+    actual = index(reopened)
+    if isinstance(actual, str):
+        return actual
+    if actual.keys() != expected.keys():
+        return "missing or extra instance"
+    for key, row in expected.items():
+        current = actual[key]
+        if any(row.get(k) != current.get(k) for k in ("role", "mesh", "tiers", "perTier", "vertices", "trunks", "axes", "proxy", "reason")):
+            return f"changed instance {key}"
+        if any(abs(a-b) > 1e-5 for a, b in zip(row["bounds"], current["bounds"])):
+            return f"changed bounds {key}"
+        if row["role"] == "canopy":
+            groups = row.get("groups", []), current.get("groups", [])
+            if (not all(isinstance(group, list) for group in groups) or len(groups[0]) != len(groups[1])
+                    or not all(isinstance(g, dict) and isinstance(g.get("bounds"), list)
+                               and len(g["bounds"]) == 6 and all(map(number, g["bounds"]))
+                               for group in groups for g in group)):
+                return f"invalid canopy bounds {key}"
+            for tree, old, new in zip(row["trunks"], *groups):
+                if any(abs(a-b) > 1e-5 for a, b in zip(old["bounds"], new["bounds"])):
+                    return f"changed group bounds {tree}"
+                if (not canopy_anchor(old) or not canopy_anchor(new)
+                        or hypot(*(x-y for x, y in zip(old["apexXZ"], new["apexXZ"]))) > 1e-5):
+                    return f"changed canopy anchor {tree}"
+    rocks = {k for k, v in actual.items() if v["role"] in ("rock", "obstacle")}
+    for key, row in actual.items():
+        if row["role"] == "lamp":
+            checks = probes.get(key) if isinstance(probes, dict) else None
+            if not named_map(checks, rocks) or any(v is not True for v in checks.values()):
+                return f"lamp visibility or clearance {key}"
+    return None
+
+
 def layout(root, request, objects, workshop):
     require = workshop.require
     host = request.get('host')
@@ -1237,6 +1610,16 @@ def layout(root, request, objects, workshop):
             pins.append(pin)
     data = dict(action='layout', host=host, up='Z' if host == 'blender' else 'Y', units=units,
                 editor=editor, pins=pins, placements=placements, destination=destination, revision=plan['revision'])
+    if host == 'unity':
+        issue = location_issue(request.get('inventory'))
+        require(issue is None, issue or 'Check inventory')
+        issue = vegetation_issue(request['inventory'])
+        require(issue is None, issue or 'Check vegetation')
+        data['inventory'] = request['inventory']
+        # JsonUtility cannot read a nested numeric array.
+        data['oriented'] = [dict(id=row['id'], vectors=[v for axis in row['axes'] for v in axis])
+                            for row in data['inventory'] if row['role'] in ('rock', 'obstacle', 'lamp')
+                            and 'axes' in row]
     payload = json.dumps(data, sort_keys=True, separators=(',', ':'))
     fingerprint = workshop.sha256(payload.encode()).hexdigest()
     require(request.get('reviewed', fingerprint) == fingerprint, 'Review stale layout')
@@ -1246,6 +1629,12 @@ def layout(root, request, objects, workshop):
         objects.pinned(root, request.get('candidate'), 'saved candidate')
         if request['candidate']['path'] != destination or request.get('reviewed') != fingerprint:
             issues.append('review')
+        if host == 'unity':
+            issue = location_issue(data['inventory'], obs.get('inventory') or [], obs.get('lamps'))
+            if not issue:
+                issue = vegetation_issue(obs['inventory'])
+            if issue or obs.get('scene') != request['candidate']:
+                issues.append(issue or 'stale inventory')
         for key in ('support', 'clearance', 'navigation', 'visibility', 'shadows', 'reflections'):
             if obs.get(key) is not True:
                 issues.append(key)
@@ -1539,6 +1928,26 @@ def physics_playback(root, job, objects, workshop):
 OBJECT_OPERATIONS['physics'] = physics_playback
 
 
+def neutral_fit(targets, measured):
+    """Only a measured surface separation can disambiguate a projected overlap."""
+    if not named_map(measured, targets):
+        return "inspect missing body or equipment"
+    for part, shots in targets.items():
+        if not named_map(measured[part], shots):
+            return f"inspect missing calibration for {part}"
+        for shot, target in shots.items():
+            row = measured[part][shot]
+            if (not isinstance(row, dict) or row.get("target") != target
+                    or type(row.get("overlap")) is not bool
+                    or not all(number(row.get(k)) for k in ("mount_mm", "clearance_mm"))):
+                return f"inspect depth and references for {part}/{shot}"
+            if abs(row["mount_mm"]) > .01:
+                return f"restore mount on {part}/{shot}"
+            if row["clearance_mm"] < 0:
+                return f"collision outside mount on {part}/{shot}"
+    return None
+
+
 def verify_assembly(root, attempt, artifacts, observations, workshop, read_pin, load_pins, fixture):
     """Verify local part receipts and the actual assembled object observations together."""
     require = workshop.require
@@ -1584,6 +1993,9 @@ def verify_assembly(root, attempt, artifacts, observations, workshop, read_pin, 
                 and abs((row["yaw"] - expected["yaw"] + 180) % 360 - 180) <= 1e-4,
                 f"Resolve placement, contact, layer or mount on {name}")
         identities.add(row["object"])
+    if "neutral-fit" in spec:
+        issue = neutral_fit(spec["neutral-fit"], report.get("neutral-fit"))
+        require(issue is None, issue or "Inspect neutral fit")
     for shot, view in spec["views"].items():
         require(shot in artifacts and report["views"][shot] == dict(view, render=artifacts[shot]),
                 f"Restore matching assembly observations for {shot}")

@@ -1,5 +1,8 @@
 """Resolve declarative ArtWorkshop validation rules and protected motion scope."""
 
+import ast
+from functools import lru_cache
+import hashlib
 from copy import deepcopy
 from math import isfinite
 from pathlib import Path
@@ -104,6 +107,104 @@ def read_configuration(root, workshop, stages):
                                                        row.get("selector", ""), row["rule"]))
 
 
+class _StageBranches(ast.NodeTransformer):
+    """Prune only unconditional stage dispatch. Unknown conditions stay dependencies."""
+
+    def __init__(self, stage, rules):
+        self.stage = stage
+        self.rules = rules
+
+    def visit_If(self, node):
+        test = node.test
+        if self.rules is not None and isinstance(test, ast.BoolOp) and isinstance(test.op, ast.And):
+            # A managed rule has a literal dispatch name and a side-effect-free readiness check.
+            if (len(test.values) == 2 and isinstance(test.values[0], ast.Name)
+                    and test.values[0].id == "ready"):
+                branch = test.values[1]
+                if (isinstance(branch, ast.Compare) and isinstance(branch.left, ast.Name)
+                        and branch.left.id == "name" and len(branch.ops) == 1
+                        and isinstance(branch.ops[0], ast.Eq) and isinstance(branch.comparators[0], ast.Constant)
+                        and branch.comparators[0].value not in self.rules):
+                    self.generic_visit(node)
+                    return node.orelse
+        if (isinstance(test, ast.Compare) and len(test.ops) == 1
+                and isinstance(test.left, ast.Name) and test.left.id == "stage"
+                and isinstance(test.ops[0], (ast.Eq, ast.In))):
+            try:
+                value = ast.literal_eval(test.comparators[0])
+            except (TypeError, ValueError):
+                return self.generic_visit(node)
+            if isinstance(test.ops[0], ast.In) and isinstance(value, (tuple, set, list)):
+                match = self.stage in value
+            elif isinstance(test.ops[0], ast.Eq) and isinstance(value, str):
+                match = self.stage == value
+            else:
+                return self.generic_visit(node)
+            self.generic_visit(node)
+            return node.body if match else node.orelse
+        return self.generic_visit(node)
+
+
+@lru_cache(maxsize=32)
+def _closure(raw, stage, roots, managed):
+    # Cache only identical source bytes. Never import or execute the inspected module.
+    try:
+        tree = ast.parse(raw)
+    except SyntaxError as exc:
+        raise ValueError("Invalid stage evaluator source") from exc
+    functions = {}
+    common = []
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef):
+            if node.name in functions:
+                raise ValueError("Ambiguous validation helper")
+            functions[node.name] = node
+        else:
+            # The effective snapshot already seals each applicable catalog row and its overrides.
+            if (isinstance(node, ast.Assign) and len(node.targets) == 1
+                    and isinstance(node.targets[0], ast.Name) and node.targets[0].id in {"CATALOG", "LENGTH_ERROR_M"}
+                    and "effective" in roots):
+                if node.targets[0].id == "CATALOG" or "biological-segment-lengths" not in managed:
+                    continue
+            common.append(ast.dump(node))
+    used = {}
+    pending = set(roots)
+    while pending:
+        name = pending.pop()
+        if name in used:
+            continue
+        if name not in functions:
+            raise ValueError("Missing validation dependency: " + name)
+        node = functions[name]
+        if name in ("evaluate", "evaluate_managed"):
+            node = _StageBranches(stage, managed if name == "evaluate_managed" else None).visit(node)
+        used[name] = ast.dump(node)
+        for ref in ast.walk(node):
+            if isinstance(ref, ast.Name) and isinstance(ref.ctx, ast.Load):
+                if ref.id in {"globals", "locals", "eval", "exec", "getattr", "__import__"}:
+                    return hashlib.sha256(raw).hexdigest()
+                if ref.id in functions:
+                    pending.add(ref.id)
+    return hashlib.sha256(repr((common, sorted(used.items()))).encode()).hexdigest()
+
+
+def implementation(stage, managed):
+    folder = Path(__file__).resolve().parent
+    rules = ("context", "read_configuration", "effective", "implementation", "_closure")
+    if LENGTH_RULE in managed:
+        rules += ("motion_exceptions",)
+    checks = ("evaluate", "evaluate_managed") if managed else ("evaluate",)
+    # These entry points run during planning, submission or review outside evaluate().
+    checks += {
+        "references": ("garment_plan",),
+        "blockout": ("verify_assembly",),
+        "motion": ("temporal_scope_valid", "temporal_review", "phase_plan_valid"),
+        "unity": ("unity_motion_scope", "cloth_study", "temporal_review"),
+    }.get(stage, ())
+    return {name: _closure((folder / name).read_bytes(), stage, roots, tuple(sorted(managed)))
+            for name, roots in (("3d-validation-rules.py", rules), ("3d-stage-checks.py", checks))}
+
+
 def effective(stage, selectors, overrides, workshop):
     family = selectors["asset-family"]
     lookup = {**selectors, "stage": stage}
@@ -142,10 +243,8 @@ def effective(stage, selectors, overrides, workshop):
         rows[name] = row
     snapshot = {"schema": 1, "stage": stage, "context": selectors, "rules": rows,
                 "configuration-revision": workshop.digest(applied)}
-    if rows:
-        folder = Path(__file__).resolve().parent
-        snapshot["implementation"] = {name: workshop.file_hash(folder / name) for name in
-                                      ("3d-validation-rules.py", "3d-stage-checks.py")}
+    snapshot["implementation"] = implementation(stage, rows)
+    snapshot["implementation-scope"] = "stage-v1"
     return {**snapshot, "revision": workshop.digest(snapshot)}
 
 

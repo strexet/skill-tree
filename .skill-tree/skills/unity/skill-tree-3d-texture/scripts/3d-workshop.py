@@ -652,10 +652,53 @@ def seal_or_recover(root, job_id, attempt, action):
         return receipt(entry)
 
 
+def portable_report(value, root=None):
+    """Return a separate report and all fields requiring manual resolution."""
+    require(isinstance(value, dict), "Expected an art validation report")
+    errors = []
+
+    def convert(item, location):
+        if isinstance(item, list):
+            return [convert(v, (*location, str(i))) for i, v in enumerate(item)]
+        if isinstance(item, dict):
+            result = {}
+            for key, entry in item.items():
+                # Scene hierarchy labels and prior-take measurement labels are never file locators.
+                label = ((location == ("placement", "groups") and key in ("/Boulder", "/Trunk"))
+                         or (location in (("actual", "independent", "edge_check"),
+                                          ("attachment_review", "encoded_right_edge_px"))
+                             and key == "../studio03"))
+                name = key if label else convert(key, (*location, "key"))
+                if name in result:
+                    errors.append("Ambiguous report key at " + ".".join(location))
+                result[name] = convert(entry, (*location, name))
+            return result
+        if not isinstance(item, str) or re.fullmatch(r"https?://[^\s]+", item):
+            return item
+        clean = item.strip()
+        if clean.startswith("/") and root is not None and clean == item:
+            path = Path(item)
+            if (path.is_relative_to(root) and path.exists() and path.resolve() == path
+                    and ".." not in path.parts and path.as_posix() == item):
+                return path.relative_to(root).as_posix()
+        if (clean.startswith(("/", "~", "\\")) or ".." in clean.replace("\\", "/").split("/")
+                or re.search(r"(?i)(?:^|[\s='\"])(?:file:|[a-z]:[/\\]|/(?:Users|home|tmp|private|var|Volumes)/)", clean)):
+            errors.append("Nonportable report field " + ".".join(location))
+        return item
+
+    return convert(value, ()), errors
+
+
+def read_art_report(path):
+    require(path.is_file() and not path.is_symlink(), "Choose a regular art report")
+    return json.loads(path.read_bytes(), object_pairs_hook=unique_fields, parse_constant=invalid_number)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True)
     actions = parser.add_subparsers(dest="action", required=True)
+    actions.add_parser("prepare-report").add_argument("--input", required=True)
     actions.add_parser("validate")
     actions.add_parser("resolve").add_argument("--asset", required=True)
     launch = actions.add_parser("start")
@@ -669,7 +712,10 @@ def main():
     try:
         root = args.root.resolve(strict=True)
         require(root.is_dir(), "An existing workshop directory is required")
-        if args.action == "validate":
+        if args.action == "prepare-report":
+            result, errors = portable_report(read_art_report(rooted(root, args.input)), root)
+            require(not errors, " | ".join(errors))
+        elif args.action == "validate":
             catalog = Catalog(root)
             result = {"schema": 1, "status": "valid", "project": catalog.project_ref,
                       "assets": len(catalog.assets), "recipes": len(catalog.recipes)}

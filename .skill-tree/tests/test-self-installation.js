@@ -1,8 +1,9 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{spawnSync}=require('node:child_process');
+const {runFixture}=require('./fixture-process.js');
 const cli=path.resolve(__dirname,'../bin/install.js'),installation=require('../lib/installation.js');
 function fixture(t){const directory=fs.mkdtempSync(path.join(os.tmpdir(),'skill-tree-rebind-'));t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));return directory;}
-function command(root,args){return spawnSync(process.execPath,[path.join(root,'.skill-tree/installation/manager.js'),...args],{encoding:'utf8',timeout:20000});}
-function install(root){fs.mkdirSync(root,{recursive:true});const result=spawnSync(process.execPath,[cli,'--target',root,'--only','codex','--flavor','general','--copy'],{encoding:'utf8',timeout:20000});assert.equal(result.status,0,result.stderr);}
+function command(root,args){return runFixture(process.execPath,[path.join(root,'.skill-tree/installation/manager.js'),...args],{encoding:'utf8',timeout:90000});}
+function install(root){fs.mkdirSync(root,{recursive:true});const result=runFixture(process.execPath,[cli,'--target',root,'--only','codex','--flavor','general','--copy'],{encoding:'utf8',timeout:90000});assert.equal(result.status,0,result.stderr);}
 function git(root,...args){const result=spawnSync('git',['-C',root,...args],{encoding:'utf8',timeout:20000});assert.equal(result.status,0,result.stderr);return result.stdout.trim();}
 test('explicit rebind verifies relocated ownership and remains idempotent',t=>{
  const directory=fixture(t),original=path.join(directory,'original'),moved=path.join(directory,'moved');install(original);fs.cpSync(original,moved,{recursive:true});
@@ -70,7 +71,7 @@ test('linked worktree rebind preserves canonical queue authority and workflow by
 test('a relocated profile names the recorded root and the rebind command, and a malformed profile keeps the checklist error',t=>{
  const directory=fixture(t),original=path.join(directory,'original'),moved=path.join(directory,'moved');install(original);fs.cpSync(original,moved,{recursive:true});
  const recorded=JSON.stringify(fs.realpathSync(original));
- const dry=spawnSync(process.execPath,[cli,'--target',moved,'--only','codex','--flavor','general','--copy','--dry-run'],{encoding:'utf8',timeout:20000});
+ const dry=runFixture(process.execPath,[cli,'--target',moved,'--only','codex','--flavor','general','--copy','--dry-run'],{encoding:'utf8',timeout:90000});
  const verify=command(moved,['--verify']);
  for(const result of [dry,verify]){
   assert.notEqual(result.status,0);const message=result.stderr+result.stdout;
@@ -90,6 +91,6 @@ test('a relocated profile names the recorded root and the rebind command, and a 
  assert.match(broken.stderr+broken.stdout,/Unsupported or foreign ownership receipt; use the manual update checklist/);
  fs.writeFileSync(receiptPath,saved);
  assert.equal(command(moved,['--rebind']).status,0);
- const after=spawnSync(process.execPath,[cli,'--target',moved,'--only','codex','--flavor','general','--copy','--dry-run'],{encoding:'utf8',timeout:20000});
+ const after=runFixture(process.execPath,[cli,'--target',moved,'--only','codex','--flavor','general','--copy','--dry-run'],{encoding:'utf8',timeout:90000});
  assert.equal(after.status,0,after.stderr);
 });

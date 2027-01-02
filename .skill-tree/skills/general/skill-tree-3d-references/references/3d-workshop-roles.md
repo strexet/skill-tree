@@ -17,3 +17,13 @@ Use the installed `scripts/3d-library/library.py` to evaluate an existing revisi
 The report distinguishes `use`, `adapt`, `search` and `create`. A usable candidate requires current pins for the source terms, inventory, dependency closure and profile validation. An adaptation also requires modification rights and lists the required checks. A stale or incomplete record leaves the matching evidence unresolved. Use the report as advice about the supplied records. Admission and every stage approval follow the current workflow.
 
 The repository includes a synthetic lantern and material example under `.skill-tree/examples/3d/workshop/library/example/`. Pass `--fixture` for the synthetic records. Live searches require live rights and technical evidence.
+
+### Prepare a validation report
+
+Keep the original report with local provenance in the study directory. Run
+`python3 3d-workshop.py --root STUDY prepare-report --input local/report.json`
+before staging. The command prints a separate JSON record on success. Capture stdout
+in a new file and check the exit code before staging the portable record.
+Only an existing, unambiguous path inside the declared study root can become relative.
+Resolve outside references explicitly. Preserve identifiers, evidence hashes and remote
+links. Repository validation scans nested 2D and 3D history reports before delivery.

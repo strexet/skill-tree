@@ -69,9 +69,30 @@ def release_route_errors(changelog, migrations, version, floor=MIGRATION_FLOOR):
     return errors
 
 
+def art_report_errors(core, script=None):
+    reports = sorted((core/'history/validation').glob('[23]d-*/report.json'))
+    if not reports:
+        return []
+    script = script or core/'common/scripts/3d-workshop.py'
+    if not script.is_file():
+        return ['Art reports require common/scripts/3d-workshop.py']
+    spec = importlib.util.spec_from_file_location('art_workshop', script)
+    workshop = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(workshop)
+    errors = []
+    for path in reports:
+        try:
+            _, issues = workshop.portable_report(workshop.read_art_report(path))
+        except (ValueError, OSError, RecursionError) as error:
+            issues = [str(error)]
+        errors.extend(f'{path.relative_to(core)} {message}' for message in issues)
+    return errors
+
+
 def validate(strict=False):
     core=Path(__file__).resolve().parents[1];repo=core.parent;errors=[]
     rulepath=core/'common/scripts/validate-document-rules.py';spec=importlib.util.spec_from_file_location('document_rules',rulepath);rules=importlib.util.module_from_spec(spec);spec.loader.exec_module(rules)
+    errors.extend(art_report_errors(core))
     local_roots=(core/'installation',core/'local/run-stories')
     mapping=json.loads((core/'config/resource-map.json').read_text())
     for rel in ['AGENTS.md','README.md','LICENSE','package.json','install.sh','install.ps1']:
