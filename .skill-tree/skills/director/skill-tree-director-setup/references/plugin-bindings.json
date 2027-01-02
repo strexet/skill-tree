@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "9408e53d021822084e8a798b7319dbb11599f2953347ec01cf17c6dfbf0a7c5e",
+  "identity": "69d476f0865597ff716b67234c2eca116502d4fd857bbf98e2ec33c9e3f0da85",
   "operation": "skill-tree-director-setup",
   "operations": {
     "skill-tree-2d": {
@@ -3903,7 +3903,7 @@
     "scripts/runtime/common/scripts/run-workspaces.py": "86ad44732ce397b8f3b779103c3222f5f4434227083e34ed10f087236801181b",
     "scripts/runtime/common/scripts/setup-operation-receipts.py": "82225c0da2a672774fb1cd8e1ecba4f91afbdcbf61a2157fa10385a27d73032e",
     "scripts/runtime/common/scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
-    "scripts/runtime/common/scripts/update-coordination.py": "7904499881f9af69b0bec3842efc7926f6a8a29b0d78ac36f8ff8d095247df05",
+    "scripts/runtime/common/scripts/update-coordination.py": "82508e8786d010d2116db02a881c463bfd2e2a9722443e45fdac1968884d4239",
     "scripts/runtime/common/scripts/validate-document-rules.py": "a0013d69b2908ffbe7e8187285105fd1ddb2acccb234925edb893e87b1512472",
     "scripts/runtime/common/scripts/validate-future-document.py": "54647bb7dc7b7ec670d29a2f395b3bee53b90ff37bc646ce5d3aa98d562518d5",
     "scripts/runtime/common/scripts/validate-repository-documentation.py": "3b25db90b0e57c8433c5bc30d6f22066374f0dbedb06610df011a2f82268b0aa",

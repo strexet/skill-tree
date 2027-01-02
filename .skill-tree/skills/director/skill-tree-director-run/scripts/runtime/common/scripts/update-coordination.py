@@ -327,6 +327,74 @@ def verify_project_pause(root,wf,marker):
             raise ValueError('The acknowledged project pause changed')
 
 
+def checkout_observation(root,ws,registry,rid,spec):
+    """Report only the comparison and edit count. Never return local paths or Git stderr."""
+    from subprocess import TimeoutExpired
+    try:
+        locator = ws.runtime(root)
+        if (not locator or locator['canonical_root']!=str(root) or locator['queue_id']!=registry['queue_id']
+                or rid in locator.get('unverified_worktrees',[]) or not spec.get('branch')
+                or spec['repo_id']!=ws.repo_id(root)):
+            return 'checkout-unavailable',None
+        path = Path(locator['worktrees'][rid])
+        if (not path.is_absolute() or path.resolve()!=path or not path.is_dir()
+                or ws.common_dir(path)!=ws.common_dir(root) or ws.canonical(path)!=root):
+            return 'checkout-unavailable',None
+        branch = ws.checked_out_branch(path)
+        changes = ws.local_git(path,'status','--porcelain=v1','--no-renames','-z',
+                               '--untracked-files=normal',timeout=10).stdout.count(b'\0')
+        if ws.checked_out_branch(path)!=branch or ws.runtime(root)!=locator:
+            return 'checkout-unavailable',None
+        return ('matched' if branch['ref']=='refs/heads/'+spec['branch'] else 'branch-mismatch'),changes
+    except (OSError,ValueError,TypeError,KeyError,TimeoutExpired):
+        return 'checkout-unavailable',None
+
+
+def explain_wait(root,wf,state,result):
+    registry = state.get('run_registry') or {}
+    runs = dict(registry.get('runs',{}))
+    if state.get('schema')==2 and state.get('active_run'):
+        runs[state['active_run']['id']] = state['active_run']
+    diagnostics = []
+    for rid,run in sorted(runs.items()):
+        phase = run.get('phase')
+        delivery = (run.get('delivery') or {}).get('status')
+        claims = sorted(key for key,holder in registry.get('claims',{}).items() if holder==rid)
+        tasks = {key:row for key,row in state.get('task_progress',{}).items() if row.get('run_id')==rid}
+        retained = sorted(key for key,row in tasks.items() if row.get('revalidation') is True)
+        detail = dict(run_id=rid,phase=phase,delivery=delivery,claims=claims,
+                      task_ids=sorted(set(tasks) | ({run['current_task_id']} if run.get('current_task_id') else set())))
+        def explain(reason,action,**fields):
+            diagnostics.append(dict(detail,reason=reason,action=action,**fields))
+        if retained and phase in ('completed','cancelled'):
+            explain('retained-revalidation','Compare the original outcome and validation receipts before repair.',
+                    task_ids=retained)
+        elif phase in ('validate','awaiting-validation') and delivery=='merged':
+            explain('merged-validation','Reconcile the merge and original validation evidence without repeating delivery.')
+        elif rid in result['active']:
+            if phase=='completed':
+                explain('pending-delivery','Inspect the publication and target branch before resuming the original delivery.')
+            elif phase=='implement':
+                explain('active-implementation','Preserve local edits and obtain the worker checkpoint.')
+            else:
+                explain('controller-checkpoint','Confirm the original controller handoff and reservations.')
+        elif any(hold.endswith(' '+rid) for hold in result['holds']):
+            explain('run-hold','Inspect the original run and completion evidence.')
+        if run.get('workspace') and rid not in result['finished']:
+            status,changes = checkout_observation(root,wf.workspaces,registry,rid,run['workspace'])
+            if status!='matched':
+                explain(status,'Verify the registered checkout and branch with the owner before activation.',changes=changes)
+                result['holds'].append('Inspect registered checkout '+rid)
+                result['safe'] = False
+            elif changes:
+                explain('local-edits','Review and preserve local edits before updating.',changes=changes)
+    for key,kind in sorted(result['active'].items()):
+        if kind!='core':
+            diagnostics.append(dict(participant=key,reason=kind+'-checkpoint',
+                                    action='Confirm the original participant checkpoint and outstanding operations.'))
+    result['diagnostics'] = diagnostics
+
+
 def activity(root, wf):
     root = Path(root)
     files = {}
@@ -355,6 +423,7 @@ def activity(root, wf):
         if path.exists() or path.is_symlink():
             result['holds'].append('Busy or incomplete transaction '+rel)
             result['safe'] = False
+    explain_wait(root,wf,state,result)
     result.update(checkpoint=digest(files), state_sha256=files.get('.skill-tree/documents/future.json'))
     return result
 
@@ -450,7 +519,8 @@ def checkpoint(root, wf, marker, *, static=None):
             raise
     return dict(sealed=prior, waiting=sorted(waiting), holds=holds, paused_by_update=sorted(receipts),
                 paused_before=marker['paused'], retained=view['paused'], static=forced,
-                historical=view['historical'], checkpoint=view['checkpoint'])
+                historical=view['historical'], checkpoint=view['checkpoint'],
+                diagnostics=[] if prior else view['diagnostics'])
 
 
 def wait(root, wf, marker, *, seconds, static=None):

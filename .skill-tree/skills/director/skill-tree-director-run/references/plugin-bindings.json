@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "6d99a8b8ebd7d240d097581c24ecc9c6f91f71bbb11dcec73bd2ddb6710b53d6",
+  "identity": "136a668472658bbc22bbad188b4a1991e5763d0f0fd075cd8552b68834cf08d9",
   "operation": "skill-tree-director-run",
   "operations": {
     "skill-tree-2d": {
@@ -3891,7 +3891,7 @@
     "scripts/runtime/common/scripts/pr-review-state.py": "d0f071a9052822fc7733349a4c03a127746f78dba05d116403451128186ce774",
     "scripts/runtime/common/scripts/run-workspaces.py": "86ad44732ce397b8f3b779103c3222f5f4434227083e34ed10f087236801181b",
     "scripts/runtime/common/scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
-    "scripts/runtime/common/scripts/update-coordination.py": "7904499881f9af69b0bec3842efc7926f6a8a29b0d78ac36f8ff8d095247df05",
+    "scripts/runtime/common/scripts/update-coordination.py": "82508e8786d010d2116db02a881c463bfd2e2a9722443e45fdac1968884d4239",
     "scripts/runtime/common/scripts/validate-document-rules.py": "a0013d69b2908ffbe7e8187285105fd1ddb2acccb234925edb893e87b1512472",
     "scripts/runtime/common/scripts/workflow-state.py": "190cebae4321e87116d3474ab4dc1299fda2e7ae5277f0721c12161c949d3792",
     "scripts/runtime/lib/api-contract-locks.js": "eaac3e411ab7ddea36cedb4c48f0a0d0c5e737509466f0f86587df51a34fe594",

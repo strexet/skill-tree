@@ -133,3 +133,15 @@ The coordinator records the decision before activation. Only the exact new bindi
 A held project generation covers only participants whose current checkpoints and named acknowledgements the receiving queue can verify. An unanswered request, an unseen supervisor or an outstanding effect still blocks the update. Resolve the reported wait before starting a fresh request. An active Director and independent publication writers require separate checkpoints.
 
 The update binds the exact project record to the update barrier. If the record changes, inspect the original request before retrying. Completion and rollback remove only the update barrier. Keep the project suspended until the project owner approves a separate resume preview. Renew participant acknowledgements if admission changes a checkpoint.
+
+## Inspect a waiting update
+
+Read `checkpoints` by recipient. Compare `waiting`, `holds` and `diagnostics` before retrying the original operation. A run in the active set needs evidence of a safe stop. An active record alone cannot prove that a process is running. Checkout observations show edit counts without file names. Unavailable evidence and branch conflicts prevent activation.
+
+1. For `branch-mismatch` or `checkout-unavailable`, compare the registered checkout, actual branch and HEAD with the owner. Preserve every edit and reservation. Reconcile ownership before any checkout change.
+2. For `active-implementation`, identify the worker and current task. Preserve local changes and obtain a checkpoint outside any writer. For `controller-checkpoint`, confirm the next action and outstanding reservations.
+3. For `pending-delivery`, compare the original publication with the provider and target. Continue only the authorized delivery. Keep implementation results intact.
+4. For `retained-revalidation`, compare the completed run and task receipts together. A single retained validation can produce both a finished-run hold and a standalone task hold. Use a separately reviewed repair after confirming the original evidence.
+5. For `merged-validation`, verify the merged commit and accepted checks independently. Reconcile the original run through a reviewed repair. Never repeat the merge to clear the wait.
+
+Recheck all participants after each repair. A clean checkout alone grants no permission to force activation, remove the barrier or release a project pause.
