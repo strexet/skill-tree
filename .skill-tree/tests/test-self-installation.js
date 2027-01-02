@@ -94,3 +94,51 @@ test('a relocated profile names the recorded root and the rebind command, and a 
  const after=runFixture(process.execPath,[cli,'--target',moved,'--only','codex','--flavor','general','--copy','--dry-run'],{encoding:'utf8',timeout:90000});
  assert.equal(after.status,0,after.stderr);
 });
+test('clean clone rebind restores only an absent fully owned Claude compact file',t=>{
+ const directory=fixture(t),original=path.join(directory,'original'),clone=path.join(directory,'clone');
+ fs.mkdirSync(original);
+ const result=runFixture(process.execPath,[cli,'--target',original,'--only','claude-code','--flavor','general','--copy'],{encoding:'utf8',timeout:90000});
+ assert.equal(result.status,0,result.stderr);
+ const rel='.claude/settings.local.json',file=path.join(clone,rel),bytes=fs.readFileSync(path.join(original,rel));
+ fs.writeFileSync(path.join(original,'package.json'),'{"scripts":{"test":"node --test"}}');
+ assert.equal(command(original,['--refresh-profile']).status,0);
+ fs.writeFileSync(path.join(original,'.gitignore'),rel+'\n');
+ git(original,'init','--initial-branch=main');git(original,'add','.');
+ git(original,'-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-m','Clone fixture');
+ git(directory,'clone','--quiet','--no-local',original,clone);
+ const profile=path.join(clone,installation.PROFILE),before=fs.readFileSync(profile);
+ const last=path.join(clone,'.skill-tree/installation/.last-transaction.json'),retained=fs.readFileSync(last);
+ assert.equal(fs.existsSync(file),false);
+ assert.notEqual(command(clone,['--verify']).status,0);
+ assert.equal(fs.existsSync(file),false);
+ const edited=JSON.parse(before);
+ edited.context_hooks['claude-code'].created=false;
+ fs.writeFileSync(profile,JSON.stringify(edited));
+ assert.notEqual(command(clone,['--rebind']).status,0);
+ assert.equal(fs.existsSync(file),false);
+ fs.writeFileSync(profile,before);
+ fs.writeFileSync(file,'{"private":true}');
+ assert.notEqual(command(clone,['--rebind']).status,0);
+ assert.equal(fs.readFileSync(file,'utf8'),'{"private":true}');
+ fs.unlinkSync(file);
+ fs.symlinkSync(path.join(original,rel),file);
+ assert.notEqual(command(clone,['--rebind']).status,0);
+ fs.unlinkSync(file);
+ const rename=fs.renameSync;
+ try{
+  fs.renameSync=(src,dest)=>{if(dest===fs.realpathSync(profile))throw Error('interrupted rebind');return rename(src,dest);};
+  assert.throws(()=>installation.rebind(fs.realpathSync(clone),path.resolve(__dirname,'..')),/interrupted rebind/);
+ }finally{fs.renameSync=rename;}
+ assert.deepEqual(fs.readFileSync(profile),before);
+ assert.equal(fs.existsSync(file),false);
+ for(let i=0;i<2;i++){
+  const rebound=command(clone,['--rebind']);assert.equal(rebound.status,0,rebound.stderr);
+  assert.deepEqual(fs.readFileSync(file),bytes);
+  assert.equal(command(clone,['--verify']).status,0);
+  assert.deepEqual(fs.readFileSync(last),retained);
+ }
+ fs.unlinkSync(path.join(clone,'package.json'));
+ const rollback=command(clone,['--rollback']);assert.equal(rollback.status,0,rollback.stderr);
+ assert.deepEqual(fs.readFileSync(file),bytes);
+ assert.equal(command(clone,['--verify']).status,0);
+});

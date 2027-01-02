@@ -241,7 +241,7 @@ function parseSettings(bytes) {
   } catch {throw Error("Invalid or ambiguous project hook settings");}
 }
 
-function contextPlan(root, prior, active, selected, choice, digests, {dedicated=false,verify=false,qualify=true}={}) {
+function contextPlan(root, prior, active, selected, choice, digests, {dedicated=false,verify=false,qualify=true,relocation}={}) {
   const records = {}, changes = [], preview = [];
   for (const id of new Set([...Object.keys(prior||{}),...selected])) {
     const requested = selected.includes(id) && active.includes(id);
@@ -271,6 +271,14 @@ function contextPlan(root, prior, active, selected, choice, digests, {dedicated=
     const groups = data.hooks?.SessionStart||[];
     const marked = Object.values(data.hooks||{}).flat().filter(group=>JSON.stringify(group).includes(hookMarker));
     const previous = old?.enabled ? compactEntry(id,old.proof,dedicated) : null;
+    if (relocation && verify && !dedicated && before===null && id==="claude-code" && enabled
+        && old?.enabled===true && old.created===true && old.hooks===true && old.groups===true
+        && Object.keys(old).length===5 && old.proof===readerProof(digests)) {
+      const content = Buffer.from(JSON.stringify({hooks:{SessionStart:[previous]}},null,2)+"\n");
+      relocation.push({relative,content});
+      records[id] = old;
+      continue;
+    }
     if (previous ? marked.length!==1 || !groups.includes(marked[0]) || composer.json(marked[0])!==composer.json(previous)
                  : marked.length) throw Error("Unowned, missing, duplicate or edited compact hook in "+relative);
     const proof = enabled ? readerProof(digests) : null;
