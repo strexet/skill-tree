@@ -67,6 +67,47 @@ function installedWorkspace(t, customize = () => {}, host = 'codex') {
   return {...fixture, invoke};
 }
 
+test('destination identity holds unregistered work until approved setup or an exact direct exception', t => {
+  const {root, home, git, init, commit, invoke} = installedWorkspace(t);
+  const target = path.join(root,'example-copy');
+  init(target,'develop');
+  fs.writeFileSync(path.join(target,'source.txt'),'First change');
+  commit(target);
+  const request = {operation:'intake',destination:'example-copy'};
+  const hold = invoke('project-route',request);
+  assert.equal(hold.status,'prerequisite');
+  assert.equal(hold.command,'project-preview');
+  assert.equal(hold.registration.path,target);
+  const choice = {...hold.registration,name:'example-copy'};
+  assert.equal(invoke('project-preview',choice).checkout,target);
+  assert.equal(fs.existsSync(path.join(target,'.skill-tree')),false);
+  const owner_exception = {actor:'petr',kind:'owner-message',reference:'fixture-owner-choice',scope:hold.exception_scope};
+  const direct = {...request,route:'direct',owner_exception};
+  assert.equal(invoke('project-route',direct).execution,'direct-handoff');
+  assert.throws(()=>invoke('project-route',{...direct,operation:'process'}),/exact direct/);
+  assert.throws(()=>invoke('project-route',{...direct,route:'director'}),/exact direct/);
+  assert.equal(invoke('project-menu',{}).projects.length,0);
+  fs.writeFileSync(path.join(target,'source.txt'),'New revision');
+  commit(target);
+  assert.throws(()=>invoke('project-route',direct),/exact direct/);
+  const setup = invoke('project-setup',choice);
+  const route = invoke('project-route',request);
+  assert.equal(route.project.queue_id,setup.queue_id);
+  assert.equal(route.project.scope,'.');
+  assert.match(route.project.repo_id,/^[0-9a-f]{64}$/);
+  assert.deepEqual(invoke('project-route',{operation:'package-update',destination:target}),
+                   invoke('project-route',{operation:'package-update',project_id:choice.name}));
+  assert.equal(route.route,'director');
+  assert.equal(invoke('project-route',{...request,route:'direct'}).route,'direct');
+  assert.throws(()=>invoke('project-route',direct),/registered destination/);
+  const clone = path.join(root,'example');
+  git(root,'clone','--local',target,clone);
+  const before = fs.readFileSync(path.join(home,'.skill-tree/director/registry.json'));
+  assert.equal(invoke('project-route',{...request,destination:clone}).status,'prerequisite');
+  assert.equal(invoke('project-route',{...request,destination:'missing'}).status,'prerequisite');
+  assert.deepEqual(fs.readFileSync(path.join(home,'.skill-tree/director/registry.json')),before);
+});
+
 test('Unity root validation precedes preparation and leaves a UPM name available', t => {
   const {base,home,init,commit,invoke} = installedWorkspace(t);
   const target = path.join(base, 'build-pipeline');
@@ -630,7 +671,7 @@ test('installed Setup registers existing, default and custom projects with selec
   assert.equal(git(root,'rev-parse','HEAD'),head);
   const workspaceStatus = invoke('project-route', {operation:'workspace-status'});
   assert.deepEqual(workspaceStatus.projects.map(project=>project.id),['example','external','site']);
-  assert.deepEqual(workspaceStatus.input,{area_ids:['example','external','site']});
+  assert.deepEqual(workspaceStatus.input,{workspace_discovery:true,area_ids:['example','external','site']});
   const focusedStatus = invoke('project-route',{operation:'status',project_id:'site'});
   assert.deepEqual(focusedStatus.input,{area_ids:['site'],project_work:{area_id:'site'}});
   fs.writeFileSync(input, JSON.stringify(focusedStatus.input));

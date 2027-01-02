@@ -185,6 +185,11 @@ def compile_child_batch(child, effects, core=None):
 
 def compile_child(candidate, child, effects, resolve_child, core=None):
     require(isinstance(child, dict), 'Child selection requires existing task or bounded intake')
+    if 'ready_group' in child:
+        fields(child,{'ready_group'})
+        require(effects==['launch'] and resolve_child(deepcopy(candidate),deepcopy(child))==child,
+                'Recheck the original Ready group')
+        return deepcopy(child)
     if 'pending_items' in child:
         fields(child,{'pending_items'})
         rows=child['pending_items']
@@ -242,16 +247,26 @@ def compile_assignment(areas, request, resolve_area, resolve_pin, resolve_child,
     if 'intake_before_processing' in request:
         assignment['intake_before_processing'] = distinct(
             request['intake_before_processing'], 'early intake prerequisites', token, at_least_one=True)
+    def resource_key(value):
+        if isinstance(request['child'],dict) and 'ready_group' in request['child']:
+            return isinstance(value,str) and re.fullmatch(r'[a-z0-9][a-z0-9:/._-]*',value)
+        return token(value)
     assignment.update(
         area=area,
         write_paths=distinct(request['write_paths'], 'write paths', path),
-        resources=distinct(request['resources'], 'resource keys', token),
+        resources=distinct(request['resources'], 'resource keys', resource_key),
         child=compile_child(candidate, request['child'], effects, resolve_child, core),
         pins=[pin for _, pin in sorted(zip(pin_ids, pins), key=lambda pair: pair[0])],
         depends_on=distinct(request['depends_on'], 'dependencies', token),
         effects=effects,
         stop_rules=distinct(request['stop_rules'], 'stop rules', text, at_least_one=True),
     )
+    group = assignment['child'].get('ready_group')
+    if group:
+        require(assignment.get('target_branch')==group['target_branch'] and request.get('target_branch')==group['target_branch']
+                and assignment['capability']=='core-task' and assignment['workspace']=='recorded-worktree'
+                and assignment['resources']==group['resources'] and assignment['write_paths']==group['write_paths'],
+                'Bind the Ready group to the exact qualified target, writes and resources')
     return assignment
 
 
@@ -288,6 +303,8 @@ def ordered_assignments(assignments):
                 for item in assignments if {'task_id', 'intake_batch_id'} & item['child'].keys()]
     children.extend((item['area']['queue_id'],row['task_id']) for item in assignments
                     for row in item['child'].get('pending_items',[]))
+    children.extend((item['area']['queue_id'],tid) for item in assignments
+                    for tid in item['child'].get('ready_group',{}).get('members',{}))
     require(len(set(children)) == len(children), 'An exact child task can have only one assignment in this plan')
     for assignment in assignments:
         require(set(assignment['depends_on']) <= identities.keys(),
@@ -382,3 +399,85 @@ def impact(plan, changed):
         'unknown': [{'assignment_id': item['id'], 'pin': deepcopy(pin)}
                     for item in plan['assignments'] for pin in item['pins'] if pin['status'] != 'verified'],
     }
+
+
+def executor_steps(scope, grant):
+    steps = []
+    def add(action, skill, actor, gate, **fields):
+        steps.append(dict(action=action, skill='skill-tree-' + skill, actor=actor, gate=gate, **fields))
+    if scope['mode'] == 'fresh':
+        add('intake', 'add-pending-task', 'coordinator', 'selected-project')
+        add('process', 'process-future-pending', 'coordinator', 'exact-pending')
+    if scope['mode'] == 'resume':
+        add('reconcile', 'full-cycle', 'coordinator', 'current-checkpoint')
+    operation = 'implement-all' if len(scope['task_ids']) > 1 else 'work-through-next'
+    if scope['mode'] == 'fresh':
+        operation = 'full-cycle'
+    add('implement', operation, 'executor', 'admitted-scope')
+    add('validate', 'implement-next-future-task', 'executor', 'required-checks')
+    add('review', 'implement-next-future-task', 'reviewer', 'current-candidate')
+    add('commit', 'implement-next-future-task', 'executor', 'accepted-review',
+        trailer='Skill-Tree-Task' if scope['trailer'] else 'neutral')
+    if grant.get('pr') is True:
+        add('publish', 'pr-review-cycle', 'coordinator', 'pr-grant')
+        add('pr-review', 'pr-review-cycle', 'reviewer', 'synchronized-head-and-base')
+        if grant.get('merge') is True:
+            add('merge', 'pr-review-cycle', 'coordinator', 'merge-grant-and-provider-gates')
+    return steps
+
+
+def review_executor(scope, request, *, frozen_grant=None, semantic_check=None):
+    """Compare a proposal to observed scope. A verdict never grants an effect."""
+    fields(request, set(), {'authority', 'plan', 'note', 'interpretation', 'orchestration_id', 'resume_run_id', 'original_request', 'resume_exception'})
+    key = digest(scope)
+    grant = request.get('authority', {}) if frozen_grant is None else frozen_grant
+    require(isinstance(grant, dict), 'Use a scoped owner grant')
+    allowed = (text(grant.get('owner_instruction')) and type(grant.get('merge')) is bool
+               and grant.get('pr') is True and (grant.get('target_branch', scope['target']) == scope['target'])
+               and (grant.get('scope_sha256') == key if frozen_grant is None else 'authority' not in request))
+    exception = request.get('resume_exception')
+    require('resume_exception' not in request or (frozen_grant is not None and scope['route'] == 'direct'),
+            'Use separate resume evidence only for a resumed direct route')
+    if scope['route'] == 'direct':
+        if frozen_grant is None:
+            exception = grant.get('direct_exception')
+        allowed = (allowed and isinstance(exception, dict) and exception.get('scope_sha256') == key
+                   and text(exception.get('owner_evidence')))
+    expected = dict(scope_sha256=key, grant_sha256=digest([grant, exception]), steps=executor_steps(scope, grant),
+                    plugins=scope['plugins'])
+    result = dict(scope_sha256=key, expected=expected, plan_sha256=digest(expected), differences=[])
+    proposal = request.get('plan', {})
+    require(isinstance(proposal, dict), 'Use a structured executor plan')
+    differences = result['differences']
+    for name in sorted(set(expected) | set(proposal)):
+        if name in expected and name in proposal and digest(expected[name]) == digest(proposal[name]):
+            continue
+        if name == 'steps' and isinstance(proposal.get(name), list):
+            actual = proposal[name]
+            for i in range(max(len(actual), len(expected[name]))):
+                wanted = expected[name][i] if i < len(expected[name]) else None
+                if i < len(actual) and wanted and digest(actual[i]) == digest(wanted):
+                    continue
+                differences.append(dict(field='steps', index=i, correction=wanted or 'remove-extra-step'))
+        else:
+            differences.append(dict(field=name if name in expected else 'unknown', correction='restore-expected-plan'))
+    interpretation = request.get('interpretation')
+    if 'interpretation' in request:
+        require(text(interpretation), 'Describe the unresolved interpretation')
+        result['decision_sha256'] = digest([scope, proposal, interpretation])
+    if interpretation and allowed and not scope.get('owner_hold') and not differences and semantic_check:
+        result['independent_decision'] = semantic_check(request.get('orchestration_id'), result['decision_sha256'])
+    if not allowed or scope.get('owner_hold'):
+        verdict, severity = 'owner-required', 'blocking'
+    elif differences:
+        verdict, severity = 'revise', 'blocking'
+    elif interpretation and not result.get('independent_decision'):
+        verdict, severity = 'independent-required', 'blocking'
+    elif 'note' in request:
+        require(text(request['note']), 'Describe the informational difference')
+        verdict, severity = 'warning', 'advisory'
+        result['warning'] = {'code': 'reporting-difference', 'note_sha256': digest(request['note'])}
+    else:
+        verdict, severity = 'go', 'none'
+    result.update(verdict=verdict, severity=severity, proposal_sha256=digest(proposal))
+    return {**result, 'review_sha256': digest(result)}

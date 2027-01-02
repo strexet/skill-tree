@@ -14,7 +14,8 @@ import sys
 
 
 DIRECTORY = '.skill-tree/director/runs/'
-COMMANDS = {'run-start', 'run-status', 'run-dispatch', 'run-pause', 'run-resume', 'run-cancel', 'run-release-child', 'run-set-workers',
+PROJECT_PAUSE_COMMANDS = {'project-pause', 'project-pause-status', 'project-pause-ack', 'project-resume-preview', 'project-resume'}
+COMMANDS = PROJECT_PAUSE_COMMANDS | {'run-start', 'run-status', 'run-dispatch', 'run-pause', 'run-resume', 'run-cancel', 'run-release-child', 'run-set-workers',
             'run-complete-assignment', 'run-supervise', 'run-advance-all', 'decide-open', 'decide-answer'}
 EFFECTS = {'intake': 'intake', 'process': 'process', 'start': 'launch'}
 SELECTOR = {'objective_id', 'plan_id', 'plan_revision'}
@@ -161,6 +162,248 @@ class ResourceUnavailable(ValueError):
     """A pre-dispatch check found a held resource."""
 
 
+def project_checkpoint(store, agents=None):
+    helper = D.WF.owned_module('project_pause_activity',Path(__file__).with_name('update-coordination.py'))
+    view = helper.project_snapshot(store,D.WF)
+    view['group_deliveries'] = {rid:group for rid,run in store.load()['run_registry']['runs'].items()
+                                if (group := D.WS.group_delivery(run))}
+    for pid,row in view['publications'].items():
+        D._require(re.fullmatch('[a-f0-9]{32}',pid),'Restore the original publication identity')
+        raw = json.loads(store.owned('.skill-tree/history/publications/pub-'+pid+'.json').read_bytes())
+        D._require(helper.digest(raw)==row['checkpoint'],'Publication changed during observation')
+        row.update(pr_id=(raw.get('pr') or {}).get('id'),base=raw['identity'].get('base_oid') or row['base'])
+    if agents:
+        for key,row in agents.items():
+            if row.get('terminal'):
+                view['terminal'][key] = row['checkpoint']
+            else:
+                view['workers'][key] = row
+    return view
+
+
+def pause_participants(snapshot):
+    return {name:row['checkpoint'] for group in ('runs','workers','publications')
+            for name,row in snapshot[group].items()}
+
+
+def pause_project(store, request, *, agents=None):
+    """Signal the canonical owner before waiting for a writer. Replay the original checkpoint."""
+    D._object(request,{'project_id','queue_id','repo_id','generation','owner','reason','release_actor','release_condition'})
+    _host_owner(request['owner'])
+    root = store.root
+    generation = request['generation']
+    path = D.WS.pause_file(root,generation)
+    relative = path.relative_to(root).as_posix()
+    locator = D.WS.runtime(root)
+    D._require(root==store.source_root==D.WS.canonical(root) and locator and locator['queue_id']==request['queue_id']
+               and D.WS.repo_id(root)==request['repo_id'] and D._token(request['project_id'])
+               and D._token(request['release_actor']) and all(_supervision_text(request[k]) and len(request[k])<=512
+               for k in ('reason','release_condition')), 'Select a canonical project and scoped pause authority')
+    previous = D.WS.pause_record(root)
+    key = D._digest(request)
+    if not previous or previous['generation']<generation:
+        D._require(generation==(previous or {}).get('generation',0)+1 and (not previous or previous['phase']=='released'),
+                   'Resolve the current project pause before another generation')
+        proposed = dict(request,schema=1,phase='requested',requested_at=D.WF.now(),request_sha256=key)
+        try:
+            D.WS.atomic(path,proposed,exclusive=True)
+        except FileExistsError:
+            pass
+    original = D.WS.pause_record(root,generation)
+    D._require(original['request_sha256']==key,'Project pause generation belongs to another request')
+    if original['phase']!='requested':
+        return original
+    with store.lock(local_delivery=dict(kind='project-pause',sha256=key)):
+        store.owned(relative)
+        current = D.WS.pause_record(root,generation)
+        D._require(current['request_sha256']==key,'Project pause request changed')
+        if current['phase']!='requested':
+            return current
+        snapshot = project_checkpoint(store,agents)
+        D._require(snapshot['queue_id']==current['queue_id'],'Restore the original project queue')
+        record = dict(current,phase='held',captured_at=D.WF.now(),snapshot=snapshot,
+                      pending=pause_participants(snapshot),acknowledgements={})
+        store.commit({relative:D.WF.dump(record)})
+        return record
+
+
+def pause_status(record, snapshot):
+    participants = pause_participants(snapshot)
+    receipts = record['acknowledgements']
+    expected = {**record['pending'],**participants}
+    terminal = {key:snapshot['terminal'][key] for key in expected.keys()-participants.keys() if key in snapshot['terminal']}
+    waiting = {key:value for key,value in expected.items() if key not in terminal and
+               (key not in participants or receipts.get(key,{}).get('checkpoint')!=value)}
+    return dict(pending=waiting, terminal=terminal, in_flight=snapshot['in_flight'], confirmed=sorted(set(participants)-set(waiting)),
+                status='pending' if waiting or snapshot['in_flight'] else 'checkpointed')
+
+
+def acknowledge_pause(store, request, *, agents=None):
+    D._object(request,{'generation','participant','checkpoint','actor','reference'})
+    D._require(D._sha(request['checkpoint']) and D._token(request['actor']) and D._token(request['reference']),
+               'Provide the exact observed checkpoint and actor evidence')
+    root = store.root
+    key = request['participant']
+    generation = request['generation']
+    relative = D.WS.pause_file(root,generation).relative_to(root).as_posix()
+    identity = D._digest(request)
+    with store.lock(local_delivery=dict(kind='project-pause-ack',sha256=identity)):
+        store.owned(relative)
+        record = D.WS.project_pause(root)
+        D._require(record and record['generation']==generation and record['phase']=='held',
+                   'Select the current held project generation')
+        snapshot = project_checkpoint(store,agents)
+        D._require(snapshot['queue_id']==record['queue_id'] and not snapshot['in_flight']
+                   and pause_participants(snapshot).get(key)==request['checkpoint'],
+                   'Reconcile in-flight effects and inspect the current participant checkpoint')
+        worker = snapshot['workers'].get(key,{})
+        D._require(not worker.get('actor') or request['actor']==worker['actor'],
+                   'Require the named worker acknowledgement')
+        prior = record['acknowledgements'].get(key)
+        if prior and prior['checkpoint']==request['checkpoint']:
+            D._require(prior['request_sha256']==identity,'Another acknowledgement owns the checkpoint')
+            return prior
+        receipt = dict(request,request_sha256=identity,recorded_at=D.WF.now())
+        if prior:
+            record.setdefault('acknowledgement_history',[]).append(prior)
+        record['acknowledgements'][key] = receipt
+        store.commit({relative:D.WF.dump(record)})
+        return receipt
+
+
+def _pause_duration(record):
+    end = record.get('release',{}).get('released_at') or D.WF.now()
+    return max(0,int((_deadline(end)-_deadline(record['requested_at'])).total_seconds()))
+
+
+def _continuation(store, route, record, agents, observations, binding, parents):
+    parallel = D.WF.parallel_status(store)
+    D._require('immediate_ids' in parallel,'Reconcile parallel preview before releasing the project')
+    current = project_checkpoint(store,agents)
+    status = pause_status(record,current)
+    D._require(status['status']=='checkpointed','Confirm the current checkpoints and reconcile pending effects')
+    D._require(isinstance(observations,dict) and set(observations)=={
+        key for key,row in current['publications'].items() if row['number'] is not None},
+        'Supply one current provider observation per open PR')
+    publications = {}
+    if current['publications']:
+        pr = D.WF.owned_module('project_pause_pr',Path(__file__).with_name('pr-review-state.py'))
+        for key,row in current['publications'].items():
+            publications[key] = pr.pause_comparison(row,observations.get(key),record['captured_at'])
+    steps = {}
+    for key,row in {**current['runs'],**current['workers']}.items():
+        rid = row.get('run_id',key)
+        run = current['runs'].get(rid,{})
+        blocker = next((b for b in current['blockers'] if b['scope'].get('run_id')==rid or
+                        (row.get('task_id') and b['scope'].get('task_id')==row['task_id'])),{})
+        parent = parents.get(rid,{}).get('phase',row.get('parent_phase'))
+        held = bool(run.get('held') or blocker or run.get('phase') in ('paused','blocked','waiting')
+                    or parent in ('paused','blocked','cancelled'))
+        steps[key] = dict(held=held,parent_phase=parent,actor=blocker.get('responsibility') or row.get('actor') or 'coordinator',
+            next_action=blocker.get('next_action') or ('Inspect the separate hold' if held else
+                        run.get('next_action') or 'Review the original run checkpoint'),
+            release_condition=blocker.get('release_condition') or ('Resolve the separate hold' if held else
+                        'Verify the existing scope and admission before continuing'),
+            checkpoint=row['checkpoint'],task_id=row.get('task_id'),role=row.get('role','controller'))
+    original = record['snapshot']
+    plan = dict(route=route,binding_sha256=binding,generation=record['generation'],reason=record['reason'],
+                request_sha256=record['request_sha256'],release_actor=record['release_actor'],
+                release_condition=record['release_condition'],acknowledgements=record['acknowledgements'],
+                checkpoints=status,steps=steps,publications=publications,parallel=parallel,
+                independent_ids=parallel['immediate_ids'],blockers=current['blockers'],
+                original_sha256=D._digest(original),current_sha256=D._digest(current),
+                changes=sorted(key for key in current if current[key]!=original.get(key)),
+                dispatched=False)
+    return dict(plan,plan_sha256=D._digest(plan),duration_seconds=_pause_duration(record))
+
+
+def project_action(registry, command, payload):
+    D._require(isinstance(payload,dict) and D._token(payload.get('project_id')),'Select one registered project')
+    project = payload['project_id']
+    store,route = registry.pause_scope(project)
+    def binding():
+        rules = D.owner_rules(registry.root,[project])
+        runs = store.load()['run_registry']['runs'].values()
+        branches = {run.get('workspace',{}).get('branch') for run in runs if not run.get('finished_at')}
+        actor = record['release_actor']
+        for branch in branches or {D.WS.checked_out_branch(store.root)['ref'].removeprefix('refs/heads/')}:
+            limits = rules.get('projects',{}).get(project,rules.get('defaults',{}))
+            limits = limits.get('branches',{}).get(branch,limits)
+            for effect in ('release','resume'):
+                D._require('owner' in D.restrict_actors(rules,project,branch,effect,['owner'])
+                           and actor not in limits.get('exclude',[]),
+                           'Recheck the current owner rules for release and resume')
+        return D._digest([registry._load()[2],rules,registry.pause_parents(route['queue_id'])])
+    def agents():
+        return registry.pause_agents(route['queue_id'])
+    def latest():
+        record = D.WS.pause_record(store.root)
+        D._require(not record or all(record[k]==v for k,v in route.items()),'Reconcile the original project route')
+        return record
+    record = latest()
+    if command=='project-pause-status':
+        D._object(payload,{'project_id'})
+        if not record:
+            return dict(route=route,phase='available',next_generation=1)
+        state = dict(route=route,**{k:record[k] for k in ('generation','phase','release_actor','release_condition',
+                                                       'reason','requested_at')},duration_seconds=_pause_duration(record))
+        if record['phase']=='held':
+            current = project_checkpoint(store,agents())
+            state.update(pause_status(record,current),publications=current['publications'],
+                         group_deliveries=current['group_deliveries'])
+        elif record['phase']=='released':
+            state.update(next_generation=record['generation']+1,release=record['release'])
+        else:
+            state.update(status='pending')
+        return state
+    if command=='project-pause':
+        D._require(all(payload.get(k)==v for k,v in route.items()),'Confirm the selected queue and project')
+        return pause_project(store,payload,agents=agents())
+    D._require(record and type(payload.get('generation')) is int and payload['generation']==record['generation'],
+               'Select the current project pause generation')
+    if command=='project-pause-ack':
+        return acknowledge_pause(store,{k:v for k,v in payload.items() if k!='project_id'},agents=agents())
+    fields = {'project_id','generation','observations'}
+    if command=='project-resume-preview':
+        D._object(payload,fields)
+        D._require(record['phase']=='held','Inspect the held project pause')
+        current_binding = binding()
+        plan = _continuation(store,route,record,agents(),payload['observations'],current_binding,
+                             registry.pause_parents(route['queue_id']))
+        D._require(current_binding==binding(),'Project route changed during preview')
+        return plan
+    D._object(payload,fields|{'expected_plan_sha256','condition_evidence','owner'})
+    owner = _host_owner(payload['owner'])
+    D._require(command=='project-resume' and owner['actor']==record['release_actor']
+               and D._token(payload['condition_evidence']) and D._sha(payload['expected_plan_sha256']),
+               'Require the named release actor and current plan and condition evidence')
+    key = D._digest(payload)
+    relative = D.WS.pause_file(store.root,record['generation']).relative_to(store.root).as_posix()
+    with store.lock(local_delivery=dict(kind='project-resume',sha256=key)):
+        store.owned(relative)
+        held = latest()
+        D._require(held and held['generation']==record['generation'] and held['request_sha256']==record['request_sha256'],
+                   'Project generation changed during release')
+        if held['phase']=='released':
+            D._require(held['release']['request_sha256']==key,'Another release owns the checkpoint')
+            return held['release']
+        D._require(held['phase']=='held','Reconcile the interrupted project pause')
+        current_binding = binding()
+        checked,identity = registry.pause_scope(project)
+        D._require(checked.root==store.root and identity==route,'Recheck the registered project route')
+        plan = _continuation(store,route,held,agents(),payload['observations'],current_binding,
+                             registry.pause_parents(route['queue_id']))
+        D._require(plan['plan_sha256']==payload['expected_plan_sha256'] and current_binding==binding()
+                   and plan['current_sha256']==D._digest(project_checkpoint(store,agents())),
+                   'Inspect the changed continuation plan before release')
+        receipt = dict(request_sha256=key,released_at=D.WF.now(),owner=owner,plan=plan,
+                       condition_evidence=payload['condition_evidence'],dispatched=False)
+        held.update(phase='released',release=receipt)
+        plan['duration_seconds'] = _pause_duration(held)
+        store.commit({relative:D.WF.dump(held)})
+        return receipt
+
+
 class DirectorRun:
     def __init__(self, registry, frozen_plan, check_area, current_plan=None, verify_pin=None,
                  superseded_assignments=None):
@@ -219,10 +462,20 @@ class DirectorRun:
             return []
         return digests
 
+    def _verify_group(self, root, spec):
+        child = D.WF.Store(root,neutral=True)
+        self._check_resources(spec,child)
+        area = spec['area']
+        if spec.get('role'):
+            checked,identity = self.registry.pause_scope(area['id'])
+            D._require(checked.root==root and all(area[k]==identity[k] for k in ('queue_id','repo_id')),
+                       'Restore registered group ownership')
+        D.WF.verify_ready_group(child,dict(area,allowed_effects=['preview','launch']),spec['child']['ready_group'])
+
     def start(self, payload):
         D._require(not D.WS.update_request(self.store.root), 'A coordinated update is waiting for Director checkpoints')
         D._object(payload, SELECTOR | {'director_run_id', 'plan_sha256', 'assignment_ids', 'owner', 'authority',
-                                      'approved_defaults'}, {'release_assignments', 'process_spec_sha256', 'supervision', 'implement_all', 'delivery'})
+                                      'approved_defaults'}, {'bot_checks', 'release_assignments', 'process_spec_sha256', 'supervision', 'implement_all', 'delivery'})
         owner = _host_owner(payload['owner'])
         supervision = payload.get('supervision')
         if 'supervision' in payload:
@@ -240,6 +493,9 @@ class DirectorRun:
                    'Director launch requires the complete selected dependency scope')
         authority = {}
         for name in chosen:
+            if 'ready_group' in assignments[name]['child']:
+                D._require(name in (payload.get('delivery') or {}) and not supervision and 'implement_all' not in payload,
+                           'The Ready group requires an exact Full Cycle delivery grant')
             authority[name] = D._tokens(payload['authority'][name], 'Director run effects')
             D._require(set(authority[name]) <= set(assignments[name]['effects']).intersection(EFFECTS.values()),
                        'Director launch authority exceeds the selected assignment scope')
@@ -256,6 +512,16 @@ class DirectorRun:
             if set(early).intersection(chosen):
                 D._require(spec['id'] in chosen and all('process' in authority[key] for key in early),
                            'Select the original dependent batch intake and each prerequisite process effect together')
+        bot_checks = payload.get('bot_checks',{})
+        D._require(isinstance(bot_checks,dict) and bot_checks.keys() <= authority.keys(), 'Select the bot assignment')
+        for name, grant in bot_checks.items():
+            D._object(grant,{'project','branch','request_sha256','coordinator','merger','owner'})
+            D._require('launch' in authority[name] and grant['project']==assignments[name]['area']['id']
+                       and _host_owner(grant['owner'])['actor']==owner['actor'] and grant['owner']['kind']=='owner-message'
+                       and D._token(grant['coordinator']) and D._token(grant['merger'])
+                       and grant['coordinator'] != grant['merger'] and grant['coordinator'] != owner['actor']
+                       and D._sha(grant['request_sha256']) and _supervision_text(grant['branch']),
+                       'Bind the bot check to the owner, branch and separate reviewer')
         defaults = self._defaults(payload['approved_defaults'], chosen, assignments)
         process_specs = payload.get('process_spec_sha256', {})
         D._require(isinstance(process_specs, dict) and set(process_specs) == {name for name in chosen if 'process' in authority[name]}
@@ -283,8 +549,14 @@ class DirectorRun:
                               {'merge', 'full_cycle_delivery'})
                     target = spec.get('target_branch')
                     proof = spec['area'].get('qualification', {})
+                    group = spec['child'].get('ready_group')
+                    if group:
+                        D._require(grant.get('full_cycle_delivery') is True and 'merge' in grant
+                                   and group['target_branch']==target and spec['write_paths']==group['write_paths']
+                                   and spec['resources']==group['resources'],'Confirm the exact group, target and both grants')
+                        self._verify_group(root,spec)
                     D._require('launch' in authority[name] and spec.get('workspace') == 'recorded-worktree'
-                               and D.WF.valid_id(spec['child'].get('task_id'), 'T') and spec.get('write_paths')
+                               and (group or D.WF.valid_id(spec['child'].get('task_id'), 'T')) and spec.get('write_paths')
                                and target and target == proof.get('target_branch') == grant['target_branch']
                                and proof.get('warning') != 'target-unavailable' and grant['pr'] is True
                                and type(grant.get('merge', False)) is bool and grant.get('full_cycle_delivery', True) is True
@@ -317,6 +589,8 @@ class DirectorRun:
                      'process_spec_sha256': process_specs,
                      'assignments': {aid: {'dispatches': {}, 'questions': {}, 'blocker': None} for aid in chosen},
                      'start_sha256': operation['sha256']}
+            if bot_checks:
+                state['bot_checks'] = deepcopy(bot_checks)
             if release:
                 state['release_assignments']=release
             if delivery:
@@ -326,6 +600,12 @@ class DirectorRun:
                 state['implement_all'] = managed
             if supervision:
                 state['supervision'] = {**supervision, 'units': {}, 'requests': {}}
+            for name, row in state['assignments'].items():
+                spec = assignments[name]
+                root = self._area_for_run(state, spec)
+                D.WS.guard_project(root,'Director launch')
+                route = self._executor_plan(state, spec, root)
+                row.update(executor_plan=route, original_revision=D._digest(route), accepted_revision=D._digest(route))
             _event(state, 'run-started', phase=state['phase'])
             return self._view(state, self._write(relative, state, None), plan)
 
@@ -815,7 +1095,7 @@ class DirectorRun:
             resource_waits = sorted(reserved.intersection(spec['resources']))
             recorded = {operation for operation, entry in operations.items() if entry['status'] == 'recorded'}
             can_process = 'pending_items' in spec['child'] or task.startswith('P-') or (not task and 'intake' in recorded)
-            can_start = task.startswith('T-') or 'process' in recorded
+            can_start = 'ready_group' in spec['child'] or task.startswith('T-') or 'process' in recorded
             for operation, prerequisite in (('intake', not task), ('process', can_process), ('start', can_start)):
                 if (prerequisite and EFFECTS[operation] in state['authority'][name]
                         and operations.get(operation, {}).get('status') != 'recorded'):
@@ -830,16 +1110,29 @@ class DirectorRun:
                             'next': effect if state['phase'] == 'running' and not (waits or deps or current['blocker']
                                                                                 or current.get('completed')
                                                                                 or (effect == 'start' and resource_waits)) else None}
+            if 'ready_group' in spec['child']:
+                status[name]['ready_group'] = deepcopy(spec['child']['ready_group'])
+            if waits:
+                status[name]['blockers'] = [D.WF.blocker_view(q['blocker']) if q.get('blocker') else
+                    D.WF.run_blocker(dict(id=q['child_run_id'],current_task_id=q['task_id'],phase='blocked',
+                                         director_question_hold=q)) for q in waits]
             intake = status[name]['dispatches'].get('intake')
             if intake and 'wrapper_sha256' not in intake:
                 # Project the two identities for historical runs without modifying their replay keys.
                 intake['wrapper_sha256'] = intake['request_sha256']
                 intake['request_sha256'] = _intake_digest(spec)
             if name in superseded:
+                status[name]['route_divergence'] = dict(field='revision', correction='Review the current route and checkpoint')
                 status[name]['supersession'] = {**superseded[name], 'withheld_effect': status[name]['next']}
                 status[name]['next'] = None
         result = {'director_run_id': state['director_run_id'], 'plan_sha256': state['plan_sha256'], 'phase': state['phase'],
                   'run_sha256': sha, 'assignments': status}
+        if state['phase'] == 'paused':
+            try:
+                for name, proposal in self._resume_plans(state, sha, plan).items():
+                    status[name]['resume_plan'] = proposal
+            except RECOVERABLE_EFFECT_ERRORS:
+                result['resume_hold'] = 'Reconcile current route inputs before resuming'
         if 'delivery' in state:
             result['delivery'] = deepcopy(state['delivery'])
         if 'supervision' in state:
@@ -891,6 +1184,48 @@ class DirectorRun:
                    f"Original dispatch receipt changed for {spec['id']}/{operation}")
         return receipt
 
+    def observe_launches(self, payload):
+        """Recheck dispatch prerequisites without writing a claim, replaying or launching."""
+        _, state, sha = self._load(payload['director_run_id'])
+        _same_guard(sha, payload['expected_run_sha256'])
+        if state['phase'] != 'running' or D.WS.update_request(self.store.root):
+            return None
+        plan = self._plan_for(state)
+        self.current_plan(plan)
+        managed = 'implement_all' in state
+        specs = {spec['id']: spec for spec in plan['assignments']}
+        assignments = self._view(state, sha, plan)['assignments']
+        helper = D.WF.director_dispatch_helper()
+        holds, candidates = {}, {}
+        names = set(payload['names'])
+        if managed:
+            gate = self._observed_gate(state, plan)
+            if gate['gate'] or set(gate['eligible_assignment_ids']) - names:
+                return None
+            if gate['frontier']:
+                holds['managed'] = len(gate['frontier'])
+            names = set(gate['eligible_assignment_ids'])
+        for name in sorted(names):
+            spec = specs[name]
+            record = state['assignments'][name]
+            if assignments[name]['next'] != 'start' or 'launch' not in state['authority'][name]:
+                holds['director-hold'] = holds.get('director-hold', 0) + 1
+                continue
+            try:
+                child = D.WF.Store(self._area_for_run(state, spec), neutral=True)
+                self._check_resources(spec, child)
+                envelope = self._envelope(state, spec)
+                helper.require_available_plan_claim(self.store, child, 'start', envelope)
+                if helper.observe(child, {'operation': 'start', 'director_dispatch': envelope})['receipt']:
+                    return None
+                queue_sha = D.WF.digest(child.text().encode())
+                _, launch = self._dispatch_request('start', {'expected_source_hash': queue_sha},
+                                                   spec, record, child, False, None, managed=managed)
+                candidates[name] = (launch['selector'], queue_sha)
+            except ResourceUnavailable:
+                holds['resource'] = holds.get('resource', 0) + 1
+        return candidates, holds
+
     def _observed_gate(self, state, plan):
         """Recompute the managed frontier without dispatching, incorporating or writing."""
         try:
@@ -907,6 +1242,24 @@ class DirectorRun:
             _same_guard(sha, payload['expected_run_sha256'])
         plan = self._plan_for(state)
         view = self._profile_setup_view(state, self._view(state, sha, plan), plan)
+        for spec in plan['assignments']:
+            row = view['assignments'].get(spec['id'], {})
+            if row.get('ready_group') and (rid := row['dispatches'].get('start',{}).get('result',{}).get('id')):
+                root = self.check_area(spec,receipt_only=True) if spec.get('role') else self.check_area(spec)
+                run = D.WF.Store(root,neutral=True).load()['run_registry']['runs'][rid]
+                row['group_delivery'] = D.WS.group_delivery(run)
+            if 'executor_plan' not in row or row.get('completed'):
+                continue
+            try:
+                current = self._executor_plan(state, spec, self._area_for_run(state, spec), checkpoint=row['executor_plan']['checkpoint'])
+                field = next((k for k, v in current.items() if row['executor_plan'].get(k) != v), None)
+            except RECOVERABLE_EFFECT_ERRORS:
+                field = 'unavailable'
+            if row.get('supersession'):
+                field = 'revision'
+            if field or D._digest(row['executor_plan']) != row.get('accepted_revision'):
+                row['route_divergence'] = dict(field=field or 'revision', correction='Review the current route and checkpoint')
+                row['next'] = None
         if 'recheck' in payload:
             D._require(payload['recheck'] is True and 'implement_all' in state and compact_receipts is None
                        and not {'assignment_id', 'dispatch_receipt_sha256'} & payload.keys(),
@@ -1089,6 +1442,7 @@ class DirectorRun:
                    and D.WF.valid_id(child_run_id, 'WR') and D.WF.valid_id(task_id, 'T'),
                    'An exact Director assignment, role, child controller and task are required')
         spec, child, task, launch, launched_base = self._supervised_child(state, name, child_run_id, task_id)
+        D.WS.guard_project(child.root,'Director worker assignment')
         generation = payload['generation']; previous_unit = units.get(unit_id)
         unit = {'assignment_id': name, 'role': role, 'parent_unit_id': parent_id,
                 'child_run_id': child_run_id, 'task_id': task_id}
@@ -1353,6 +1707,8 @@ class DirectorRun:
         D._require(attempt['status'] == expected and not self._supervised_timeout(attempt, policy, now),
                    'Retired or stale supervised attempt; observe timeouts before recovery')
         spec, child, task, launch, _ = self._supervised_child(state, unit['assignment_id'], unit['child_run_id'], unit['task_id'])
+        if action=='pickup':
+            D.WS.guard_project(child.root,'Director worker pickup')
         D._require(launch == attempt['launch_receipt_sha256'] and D.WF.digest(task['body'].encode()) == attempt['task_sha256'],
                    'The exact supervised launch or Ready task definition changed')
         self._supervised_parent(policy['units'], unit['parent_unit_id'], unit['assignment_id'])
@@ -1502,8 +1858,58 @@ class DirectorRun:
             D._require(row['release']['request_sha256']==request,'Conflicting child release replay')
             return self._view(state,sha,self._plan_for(state))
 
+    def _executor_plan(self, state, spec, root, *, checkpoint=None):
+        name = spec['id']
+        grant = state.get('delivery', {}).get(name)
+        authority = state['authority'][name]
+        operations = []
+        if 'intake' in authority:
+            operations.append(dict(action='intake', actor='coordinator', skill='skill-tree-add-pending-task', gate='selected-project'))
+        if 'process' in authority:
+            operations.append(dict(action='process', actor='coordinator', skill='skill-tree-process-future-pending', gate='exact-pending'))
+        if 'launch' in authority:
+            compiler = D.WF.owned_module('director_executor_steps', Path(__file__).with_name('director-plans.py'))
+            scope = dict(mode='resume' if checkpoint else 'ready', task_ids=spec['child'].get('ready_group',{}).get('task_ids',[spec['child'].get('task_id')]),
+                         trailer=D.WS.hidden_install(root) is None)
+            operations.extend(compiler.executor_steps(scope, grant or {}))
+        project = spec['area']['id']
+        rules = D.owner_rules(self.registry.root, [project])
+        for step in operations:
+            effect = {'implement':'launch','validate':'launch','review':'launch','pr-review':'pr',
+                      'reconcile':'resume'}.get(step['action'], step['action'])
+            D._require(D.restrict_actors(rules, project, spec.get('target_branch'), effect, [step['actor']]),
+                       'Review the owner restriction on ' + step['action'])
+        return dict(plan_sha256=state['plan_sha256'], revision=state['plan_revision'], assignment=name,
+                    role=spec.get('role'), rules_sha256=rules['sha256'], authority_sha256=D._digest([state['owner'], authority, grant]),
+                    target=spec.get('target_branch'), plugins=D.WF.director_dispatch_helper().route_plugins(root),
+                    steps=operations, checkpoint=checkpoint)
+
+    def _resume_plans(self, state, sha, plan):
+        proposals = {}
+        for spec in plan['assignments']:
+            name = spec['id']
+            row = state['assignments'].get(name, {})
+            launch = row.get('dispatches', {}).get('start', {})
+            if not row or row.get('completed') or 'launch' not in state['authority'][name] or name in self._superseded(state):
+                continue
+            root = self._area_for_run(state, spec)
+            child = D.WF.Store(root, neutral=True)
+            data = child.load()
+            rid = launch.get('result', {}).get('id')
+            receipt = launch.get('receipt_sha256')
+            if launch and not rid:
+                seen = D.WF.director_dispatch_helper().observe(child, {'operation':'start',
+                    'director_dispatch':self._envelope(state, spec)})['receipt']
+                if seen:
+                    rid, receipt = seen['result']['id'], seen['receipt_sha256']
+            run = data['run_registry']['runs'][rid] if rid else None
+            progress = {key:value for key,value in data['task_progress'].items() if rid and value.get('run_id') == rid}
+            checkpoint = D._digest([sha, run, progress, receipt, D.WF.file_hash(child.future)])
+            proposals[name] = self._executor_plan(state, spec, root, checkpoint=checkpoint)
+        return proposals
+
     def lifecycle(self, command, payload):
-        D._object(payload, GUARD)
+        D._object(payload, GUARD, {'executor_plans'} if command == 'run-resume' else set())
         target = {'run-pause': 'paused', 'run-resume': 'running', 'run-cancel': 'cancelled'}[command]
         owner = {'kind': command, 'sha256': D._digest(payload)}
         with self.store.lock(local_delivery=owner):
@@ -1517,6 +1923,19 @@ class DirectorRun:
                     target = 'completed'
                 else:
                     self.current_plan(plan)
+                    proposals = self._resume_plans(state, sha, plan)
+                    D._require(D._digest(payload.get('executor_plans', {})) == D._digest(proposals)
+                               and not set(proposals).intersection(self._superseded(state)),
+                               'Approve fresh executor plans for the current paused checkpoints')
+                    for name, proposal in proposals.items():
+                        row = state['assignments'][name]
+                        row.setdefault('prior_revisions', []).append(row['accepted_revision'])
+                        row.update(executor_plan=proposal, accepted_revision=D._digest(proposal))
+                        if 'start' not in row['dispatches']:
+                            row['original_revision'] = row['accepted_revision']
+                        for pending in row['dispatches'].values():
+                            if pending['status'] in {'prepared','invoking'}:
+                                pending['resume_revision'] = row['accepted_revision']
             if state['phase'] == target:
                 return self._view(state, sha, plan)
             state['phase'] = target
@@ -1547,6 +1966,8 @@ class DirectorRun:
         if operation == 'intake':
             return None
         D._require('items' not in spec['child'], 'Batch queue effects do not select a single launch task')
+        if 'ready_group' in spec['child']:
+            return spec['child']['ready_group']['task_ids'][0]
         pinned = spec['child'].get('task_id', '')
         if operation == 'process':
             return pinned if pinned.startswith('P-') else record['dispatches']['intake']['result']['id']
@@ -1629,6 +2050,18 @@ class DirectorRun:
 
     def _dispatch_request(self, operation, requested, spec, record, child, original_exists, process_sha, *, managed=False):
         D._require(isinstance(requested, dict) and D._sha(requested.get('expected_source_hash')), 'Dispatch requires the inspected child queue digest')
+        if 'ready_group' in spec['child']:
+            group = spec['child']['ready_group']
+            target = group['target_branch']
+            D._require(operation=='start' and not managed and set(requested)<=START_OPTIONS
+                       and not requested.get('local_base') and requested.get('base_branch',target)==target
+                       and requested.get('target_branch',target)==target
+                       and requested['expected_source_hash']==group['queue_sha256'],
+                       'Select the original grouped Ready launch and qualified remote base')
+            if not original_exists:
+                self._verify_group(child.root,spec)
+            return dict(requested,target_branch=target,snapshot_ids=group['task_ids'],
+                        expected_base_commit=spec['area']['qualification']['head']),dict(mode='all',selector=None,limits=None)
         if operation == 'intake':
             D._object(requested, {'expected_source_hash'})
             D._require('task_id' not in spec['child'], 'The frozen assignment already owns an existing child task')
@@ -1754,7 +2187,7 @@ class DirectorRun:
 
     def dispatch(self, payload, *, managed_guard=None):
         managed = managed_guard is not None
-        D._object(payload, GUARD | {'assignment_id', 'operation', 'request'})
+        D._object(payload, GUARD | {'assignment_id', 'operation', 'request'}, {'executor_plan', 'reporting_note', 'executor_request'})
         operation = payload['operation']
         D._require(operation in EFFECTS, 'Director run dispatch does not grant the requested effect')
         D._require(isinstance(payload['request'], dict), 'Director dispatch requires an exact effect request')
@@ -1797,6 +2230,7 @@ class DirectorRun:
             if existing is None:
                 _same_guard(current_sha, payload['expected_run_sha256'])
             if not recovering:
+                D.WS.guard_project(root,'Director dispatch')
                 self._reject_superseded(rel, current, current_sha, effect)
                 if operation == 'start':
                     self._check_resources(spec, child)
@@ -1830,7 +2264,7 @@ class DirectorRun:
                            'A supervised directed launch requires an explicit authorized local base')
                 request = {**request, 'implementation_operation': 'work-through-next'}
             elif scoped:
-                request = {**request, 'implementation_operation': 'work-through-next'}
+                request = {**request, 'implementation_operation': 'implement-all' if 'ready_group' in spec['child'] else 'work-through-next'}
                 if 'delivery' in current or 'delivery_sha256' in current:
                     grants = current.get('delivery')
                     D._require(isinstance(grants, dict) and current.get('delivery_sha256') == D._digest(
@@ -1849,13 +2283,43 @@ class DirectorRun:
                                        and request.get('base_branch', spec['target_branch']) == spec['target_branch'],
                                        'Full Cycle requires the exact remote target as base')
                             request['full_cycle_delivery'] = True
+            row = current['assignments'][name]
+            if not recovering:
+                accepted = row.get('executor_plan')
+                D._require(accepted and D._digest(accepted) == row.get('accepted_revision')
+                           and accepted == self._executor_plan(current, spec, root, checkpoint=accepted['checkpoint']),
+                           'Review the current Director route before any new effect')
+                if 'executor_plan' in payload or request.get('full_cycle_delivery'):
+                    D._require(D._digest(payload.get('executor_plan')) == row['accepted_revision'],
+                               'Submit the reviewed executor plan with every role, skill and gate intact')
+                if request.get('full_cycle_delivery') and spec.get('role'):
+                    group = spec['child'].get('ready_group')
+                    review = D.require_ready_review(self.registry.root, root, spec['area']['id'],
+                                                    group['ordered_roots'] if group else [start['selector']],
+                                                    request['delivery_authorization'], payload.get('executor_request'),
+                                                    **({'group':group} if group else {}))
+                    row['review_sha256'] = review['review_sha256']
+                    if 'warning' in review:
+                        row['route_warning'] = review['warning']
+                if 'reporting_note' in payload:
+                    D._require(_supervision_text(payload['reporting_note']), 'Describe the reporting difference')
+                    row['route_warning'] = dict(code='reporting-difference', digest=D._digest(payload['reporting_note']))
+            route = existing.get('route') if existing else dict(root=str(self.registry.root), run_id=run_id,
+                assignment=name, objective=current['objective_id'], registered=bool(spec.get('role')),
+                rules_root=str(D._rule_root(self.registry.root)), plan_sha256=current['plan_sha256'], start_sha256=current['start_sha256'],
+                revision=row['accepted_revision'], identity=helper.envelope(operation, envelope)[0])
+            if route:
+                if 'ready_group' in spec['child']:
+                    D._require(scoped and request.get('full_cycle_delivery'),'Restore the approved grouped delivery grant')
+                    route = dict(route,ready_group=spec['child']['ready_group'])
+                request = {**request, 'director_route':route}
             request = {**request, 'director_dispatch': envelope}
             directed = helper.ChildDispatch(operation, request, start)
             if not recovering:
                 directed.verify_batch_intake(child, register_expectations=False)
             if existing is None:
                 current['assignments'][name]['dispatches'][operation] = {
-                    'status': 'prepared', 'wrapper_sha256': effect_sha,
+                    'status': 'prepared', 'wrapper_sha256': effect_sha, 'route': route,
                     'request_sha256': _intake_digest(spec) if operation == 'intake' else effect_sha,
                     'semantic_sha256': directed.semantic_sha256, 'failure_key': None, 'failures': 0}
                 if managed:
@@ -1876,8 +2340,13 @@ class DirectorRun:
                 rel, current, current_sha = self._load(run_id)
                 self._reject_superseded(rel, current, current_sha, effect)
                 D._require(current['phase'] == 'running', 'Paused or cancelled Director run cannot dispatch a new effect')
+                D.WS.guard_project(root,'Director dispatch')
                 pending = current['assignments'][name]['dispatches'][operation]
                 D._require(pending['semantic_sha256'] == directed.semantic_sha256, 'The prepared effect changed')
+                self.current_plan(self._plan_for(current))
+                live = current['assignments'][name]
+                D._require(live['executor_plan'] == self._executor_plan(current,spec,root,checkpoint=live['executor_plan']['checkpoint']),
+                           'Review changed Director route inputs')
                 if pending['status'] in {'prepared', 'invoking'}:
                     pending['status'] = 'invoking'
                     _event(current, 'dispatch-invoking', assignment_id=name, operation=operation)
@@ -1937,6 +2406,8 @@ class DirectorRun:
             D._require(pending['semantic_sha256'] == directed.semantic_sha256, 'Director intent changed before finalization')
             if pending['status'] != 'recorded':
                 receipt = observed['receipt']['receipt_sha256']
+                if 'route_revision' in observed['receipt']:
+                    pending['route_revision'] = observed['receipt']['route_revision']
                 pending.update(status='recorded', receipt_sha256=receipt, result=result_ids,
                                queue_observation=queue_observation)
                 if operation == 'intake':
@@ -2022,7 +2493,10 @@ class DirectorRun:
             signature = pr.digest(request)
             D._require(merged == target['head'] and any(op.get('request_digest') == signature
                        and op.get('state') == 'confirmed' and op.get('result', {}).get('merged') is True
-                       and op['result'].get('sha') == merged for op in record.get('operations', {}).values()),
+                       and op['result'].get('sha') == merged
+                       and ('ready_group' not in spec['child'] or all(
+                           (op.get('reviewed_pair') or {}).get(k)==identity[k] for k in ('head','base_oid','target_branch')))
+                       for op in record.get('operations', {}).values()),
                        'The exact provider merge is unconfirmed')
             parents = D.WS.local_git_text(child.root, 'show', '-s', '--format=%P', merged).split()
             D._require(parents == [identity.get('base_oid'), source], 'The publication merge parents changed')
@@ -2035,7 +2509,8 @@ class DirectorRun:
                    and not D.WS.local_git(child.root, 'merge-base', '--is-ancestor', commit, source, accepted=(0, 1)).returncode
                    for commit in commits), 'The integrated source does not contain the accepted child commits')
         inputs = set(check['sources']) | set(outcome.get('source_fingerprints', {}))
-        D._require(inputs and not D.WS.local_git(child.root, 'diff', '--quiet', commits[-1], merged, '--',
+        reference = source if 'ready_group' in spec['child'] else commits[-1]
+        D._require(inputs and not D.WS.local_git(child.root, 'diff', '--quiet', reference, merged, '--',
                    *sorted(inputs), accepted=(0, 1)).returncode, 'The integration changed the accepted child inputs')
         return merged
 
@@ -2217,11 +2692,63 @@ class DirectorRun:
         return {'operation_id':operation, 'seal':job['seal'], 'area_id':project, 'before':before, 'after':after,
                 'native_receipt_sha256':receipt_sha, 'activation_journal_sha256':last_sha}, receipt
 
+    def _group_completion(self, child, spec, run, payload):
+        group = spec['child']['ready_group']
+        view = D.WS.group_delivery(run)
+        pid = payload.get('publication_id')
+        D._require(view and pid and pid==view['publication_id'] and run['director_route']['ready_group']==group
+                   and set(run['completed_ids'])==set(group['members'])==set(view['outcome_ids']),
+                   'Confirm the single group publication and every completed member')
+        D.WF.guard_director_route(child,run,'merge',target=group['target_branch'])
+        path = '.skill-tree/history/publications/pub-'+pid+'.json'
+        publication,_ = D._read(child.root,path)
+        D._require(publication,'Restore the confirmed group publication')
+        pr = D.WF.owned_module('group_publication',Path(__file__).with_name('pr-review-state.py'))
+        pr.require_group_merge(run,publication,pid)
+        records = [row for row in child.outcomes() if row.get('run_id')==run['id']]
+        by_task = {row['task_id']:row for row in records}
+        D._require(len(records)==len(by_task) and by_task.keys()==group['members'].keys(),
+                   'Require exactly one outcome for every group member')
+        source = D.WF.Store(child.root,run_id=run['id'])
+        D.WS.ensure_workspace(source,run)
+        D._require(D.WS.worker_head(source.source_root)==publication['identity']['head'],
+                   'The grouped checkout differs from the reviewed head')
+        pr.require_group_validation(source,publication)
+        D.WF.require_current_completed_sources(source,source.load(),
+            {row['task_id']:row for row in source.outcomes() if row.get('disposition')=='completed'})
+        evidence = {}
+        for tid,expected in group['members'].items():
+            outcome = by_task[tid]
+            results = outcome.get('check_results',[])
+            plan = outcome.get('validation_plan',[])
+            D._require(outcome['id']==view['outcome_ids'][tid] and outcome['disposition']=='completed'
+                       and outcome.get('task_context',{}).get('content_fingerprint')==expected
+                       and plan and len(results)==len(plan) and all(sum(item['check']==check for item in results)==1
+                                                                   for check in plan),
+                       'Restore every frozen group definition and validation result')
+            inputs = {}
+            for row in results:
+                result = row['result']
+                D._require(result.get('result')=='pass' and result.get('sources') and result.get('evidence')
+                           and all(D.WF.evidence_pointer(source,item)['available'] for item in result['evidence']),
+                           'Restore passing evidence for every delivered group member')
+                inputs.update(result['sources'])
+            self._integrated_completion(child,spec,run,outcome,dict(sources=inputs),pid,payload.get('merge_request'))
+            evidence[tid] = dict(outcome_id=outcome['id'],sha256=D._digest(outcome))
+        D._require(payload['outcome_id']==view['outcome_ids'][group['task_ids'][0]]
+                   and any(item['check']['id']==spec['check'] for row in records for item in row['check_results']),
+                   'Identify the first priority root and assignment check')
+        return dict(view,member_evidence=evidence,merge_commit=publication['merge_commit'],
+                    request_sha256=D._digest(payload))
+
     def complete_assignment(self, payload):
         D._object(payload, GUARD | {'assignment_id', 'outcome_id'}, {'publication_id', 'merge_request', 'update_operation_id'})
         D._require('merge_request' not in payload or 'publication_id' in payload, 'Select the original publication for the merge request')
         run_id, name = payload['director_run_id'], payload['assignment_id']
         _, state, sha = self._load(run_id)
+        previous = state['assignments'].get(name,{}).get('completed')
+        if previous and previous.get('request_sha256')==D._digest(payload):
+            return dict(status='completed',receipt=previous,run_sha256=sha)
         _same_guard(sha, payload['expected_run_sha256'])
         spec = self._assignment(state, name)
         assignment = state['assignments'][name]
@@ -2257,6 +2784,24 @@ class DirectorRun:
                    and actual['id'] == recorded['result']['id'] and actual['phase'] == 'completed'
                    and actual.get('completion_refs', {}).get(task_id) == payload['outcome_id'],
                    'Completion requires the current exact terminal child run and outcome')
+        if 'ready_group' in spec['child']:
+            D._require(integration_required and payload.get('publication_id'),'Require the confirmed group publication')
+            completed = self._group_completion(child,spec,actual,payload)
+            with self.store.lock(local_delivery=dict(kind='director-group-complete',sha256=D._digest(payload))):
+                rel,state,sha = self._load(run_id)
+                _same_guard(sha,payload['expected_run_sha256'])
+                live = child.load()['run_registry']['runs'][actual['id']]
+                D._require(actual==live and completed==self._group_completion(child,spec,live,payload),
+                           'Recheck the current child and group merge')
+                self.check_area(spec,approved_head=lambda _:completed['merge_commit'],**qualification)
+                state['assignments'][name]['completed'] = completed
+                _event(state,'assignment-completed',assignment_id=name,child_run_id=actual['id'],
+                       task_id=task_id,outcome_id=payload['outcome_id'],publication_id=completed['publication_id'],
+                       outcome_ids=completed['outcome_ids'])
+                if _assignments_complete(state):
+                    state['phase']='completed'
+                    _event(state,'run-completed',phase='completed')
+                return dict(status='completed',receipt=completed,run_sha256=self._write(rel,state,sha))
         matches = [entry for entry in child.outcomes() if (entry.get('id'), entry.get('task_id'), entry.get('run_id'))
                    == (payload['outcome_id'], task_id, actual['id']) and entry.get('disposition') == 'completed']
         D._require(len(matches) == 1, 'Actual completed child outcome is unavailable')
@@ -2355,7 +2900,8 @@ class DirectorRun:
     def _question_context(self, state, spec, question):
         fields = ('question_id', 'attempt_id', 'child_run_id', 'task_id', 'start_receipt_sha256', 'question_sha256')
         return {**{key: question[key] for key in fields}, 'director_run_id': state['director_run_id'],
-                'director_dispatch': self._envelope(state, spec)}
+                'director_dispatch': self._envelope(state, spec),
+                **({'blocker':question['blocker']} if 'blocker' in question else {})}
 
     def _verify_parent_answer(self, context, answer):
         _, state, _ = self._load(context['director_run_id'])
@@ -2365,6 +2911,13 @@ class DirectorRun:
         D._require(state['phase'] == 'running' and question and question['phase'] == 'answer-recorded'
                    and question['answer'] == answer and self._question_context(state, spec, question) == context,
                    'Exact durable parent answer or current Director authority is unavailable')
+        if 'bot_request_sha256' in question:
+            _check_before_deadline(question)
+            current = self._question_blocker(state,spec,question,self._area_for_run(state,spec))
+            D._require(answer['actor'] in current['eligible'] and current['scope']==question['blocker']['scope'],
+                       'Review current bot check eligibility before releasing the hold')
+        else:
+            self._require_owner_answer(state,spec,question,self._area_for_run(state,spec),answer)
 
     def _question_call(self, root, context, command, answer=None):
         store = D.WF.Store(root, run_id=context['child_run_id'])
@@ -2387,14 +2940,217 @@ class DirectorRun:
                     self._write(relative, latest, sha)
             raise
 
-    def open_question(self, payload):
-        fields = {'assignment_id', 'question_id', 'attempt_id', 'child_run_id', 'task_id', 'start_receipt_sha256',
+    def _require_owner_answer(self, state, spec, question, root, answer=None):
+        project = spec['area']['id']
+        rules = D.owner_rules(self.registry.root, [project])
+        if rules['status'] == 'absent':
+            return
+        branch = D.WF.Store(root,neutral=True).load()['run_registry']['runs'][question['child_run_id']]['workspace']['branch']
+        D._require(D.restrict_actors(rules,project,branch,'answer',['owner']), 'Review current owner answer eligibility')
+        limits = rules['projects'].get(project,rules['defaults'])
+        excluded = limits.get('branches',{}).get(branch,limits)['exclude']
+        D._require(state['owner']['actor'] not in excluded and (not answer or answer['actor'] not in excluded),
+                   'The current answer actor is excluded')
+
+    def _question_blocker(self, state, spec, question, root):
+        coordinator = None
+        owner = state['owner']['actor']
+        excluded = []
+        scope = dict(run_id=question['child_run_id'], task_id=question['task_id'], project=spec['area']['id'],
+                     assignment=spec['id'], question_id=question['question_id'], attempt_id=question['attempt_id'])
+        requirement = 'Answer the exact current question before the deadline'
+        if question.get('bot_request_sha256') is not None:
+            grant = state.get('bot_checks',{}).get(spec['id'])
+            D._require(question['options']==[{'id':'checked','label':'Bot request verified'},
+                                            {'id':'pending','label':'Keep the check open'}]
+                       and question['blocked_action']=='Check the recorded bot request'
+                       and question['affected_areas']==[scope['project']],
+                       'A bot check cannot authorize another decision')
+            D._require(grant and question['key']=='bot-human-check' and not question.get('default')
+                       and grant['request_sha256']==question['bot_request_sha256'],
+                       'The bot request needs a matching scoped owner exception')
+            child = D.WF.Store(root,neutral=True).load()['run_registry']['runs'][question['child_run_id']]
+            branch = child['workspace']['branch']
+            D._require(branch == grant['branch'], 'The bot check branch changed')
+            rules = D.owner_rules(self.registry.root,[scope['project']])
+            D._require(rules['status'] in ('current','absent'), 'Review current bot check rules')
+            eligible = D.restrict_actors(rules, scope['project'], branch, 'answer', ['coordinator','owner'])
+            excluded.append(grant['merger'])
+            if rules['status']=='current':
+                limits = rules['projects'].get(scope['project'],rules['defaults'])
+                limits = limits.get('branches',{}).get(branch,limits)
+                excluded.extend(value for value in limits['exclude'] if value not in excluded)
+            coordinator = grant['coordinator']
+            scope.update(branch=branch,request_sha256=grant['request_sha256'], grant_sha256=D._digest(grant))
+            actors = [actor for role,actor in (('coordinator',coordinator),('owner',owner))
+                      if role in eligible and actor not in excluded]
+            excluded.extend(actor for actor in (owner,coordinator) if actor not in actors and actor not in excluded)
+            D._require(actors, 'No eligible reviewer for the bot check')
+            requirement = 'Provide the exact bot request, question and checked result digests'
+        else:
+            self._require_owner_answer(state,spec,question,root)
+            actors = [owner]
+        role = 'coordinator' if coordinator in actors else 'owner'
+        return dict(scope=scope, source='director-question', source_sha256=question['question_sha256'],
+                    responsibility=role, eligible=actors, excluded=excluded, release_condition=requirement,
+                    deadline=question['deadline'], next_action='Check the bot request' if coordinator else 'Request the addressed decision')
+
+    @staticmethod
+    def _question_fields():
+        return {'assignment_id', 'question_id', 'attempt_id', 'child_run_id', 'task_id', 'start_receipt_sha256',
                   'recipient', 'requester', 'key', 'options', 'recommendation', 'affected_areas', 'blocked_action', 'deadline'}
+
+    def _verify_question(self, state, spec, question):
+        fields = self._question_fields() | ({'issue','sources','costs','bot_request_sha256'} & question.keys())
+        content = {key:question[key] for key in fields}
+        D._require(content['assignment_id']==spec['id'] and question['authority_ref']==spec['authority_ref']
+                   and question['question_sha256']==D._digest(dict(content,authority_ref=spec['authority_ref'],
+                            director_run_id=state['director_run_id'],plan_sha256=state['plan_sha256'])),
+                   'Restore the original question content')
+        if 'proposal' in question:
+            D._require(any(row.get('event')=='question-proposed' and row.get('question_id')==question['question_id']
+                           and row.get('attempt_id')==question['attempt_id']
+                           and row.get('proposal_sha256')==D._digest(question['proposal']) for row in state['timeline']),
+                       'Verify the recorded proposal')
+
+    def questions(self, payload):
+        """Project existing decisions without starting or recovering an effect."""
+        D._object(payload,set(),{'director_run_id','area_ids'})
+        registry,_,revision = self.registry._load()
+        D._require(registry,'Register Director areas before reading questions')
+        visible = {key for key,area in registry['areas'].items() if 'status' in area['allowed_effects']}
+        if 'area_ids' in payload:
+            chosen = set(D._tokens(payload['area_ids'],'Question areas'))
+            D._require(chosen<=visible,'Select status-enabled areas')
+            visible = chosen
+        rules = D.owner_rules(self.registry.root,sorted(visible))
+        style = rules.get('style','standard')
+        scope = self.registry.root
+        if 'director_run_id' in payload:
+            files = [D._safe_path(scope,run_path(payload['director_run_id']))]
+        else:
+            files = sorted(D._safe_path(scope,DIRECTORY.rstrip('/')).glob('dr-*.json'))
+        rows, resolved, gaps = [],{},0
+        now = datetime.now(timezone.utc)
+        for file in files:
+            try:
+                rid = file.stem.upper()[:3]+file.stem[3:]
+                _,state,sha = self._load(rid)
+                D._require(state['director_id']==registry['director_id'],'Director identity changed')
+                if state['phase'] not in ('running','paused'):
+                    continue
+                plan = self._plan_for(state)
+                specs = {spec['id']:spec for spec in plan['assignments']}
+                staged, delivered = [],[]
+                for name,assignment in state['assignments'].items():
+                    spec = specs[name]
+                    project = spec['area']['id']
+                    if project not in visible:
+                        continue
+                    area = registry['areas'][project]
+                    D._require(all(area[key]==spec['area'][key] for key in ('queue_id','repo_id','scope')),
+                               'Verify the original question area')
+                    for qid,question in assignment['questions'].items():
+                        self._verify_question(state,spec,question)
+                        D._require(question['question_id']==qid,'Verify the original question')
+                        if not set(question['affected_areas'])<=visible:
+                            gaps+=1
+                            continue
+                        if question['phase']=='delivered':
+                            D._require(question['delivery']['answer']==question['answer'],'Verify delivered answer')
+                            delivered.append(question['answer']['origin'])
+                            continue
+                        status = 'unavailable'
+                        try:
+                            self.current_plan(plan)
+                            root = self._area_for_run(state,spec)
+                            ctx = self._question_context(state,spec,question)
+                            observed = self._question_call(root,ctx,'director-question-observe')
+                            D._require(observed['hold'] and observed['hold']==question['hold'],'Question hold changed')
+                            if question['phase']=='answer-recorded':
+                                if observed['waiting'] and not observed['release']:
+                                    status = 'awaiting-delivery'
+                                elif not observed['waiting'] and (observed['release'] or {}).get('answer')==question['answer']:
+                                    status = 'awaiting-acknowledgement'
+                            elif question['phase']=='waiting' and observed['waiting'] and not observed['release']:
+                                if state['phase']=='running':
+                                    self._question_call(root,ctx,'director-question-check')
+                                blocker = self._question_blocker(state,spec,question,root)
+                                D._require(all(question['blocker'][k]==v for k,v in blocker.items()),
+                                           'Refresh the blocker evidence')
+                                if now>=_deadline(question['deadline']):
+                                    status = 'expired'
+                                elif state['phase']=='paused':
+                                    status = 'paused'
+                                elif question.get('default') and self.verify_pin(question['default']['pin']):
+                                    status = 'approved-default'
+                                elif blocker['responsibility']!='owner':
+                                    status = 'coordinator-check'
+                                elif question.get('proposal'):
+                                    status = 'pending-confirmation'
+                                else:
+                                    status = 'open'
+                        except (ValueError,TypeError,KeyError,OSError,TimeoutExpired):
+                            status = 'unavailable'
+                        if status=='unavailable':
+                            gaps+=1
+                        staged.append(QUESTIONS.detail(state,name,project,question,sha,status,style))
+                _same_guard(self._load(rid)[2],sha)
+                rows.extend(staged)
+                for origin in delivered:
+                    resolved[origin] = resolved.get(origin,0)+1
+            except (ValueError,TypeError,KeyError,OSError,TimeoutExpired):
+                gaps+=1
+        D._require(self.registry._load()[2]==revision,'Refresh the changed question registry')
+        return dict(questions=rows,owner_count=sum(row['owner_action'] for row in rows),resolved=resolved,
+                    coverage='partial' if gaps else 'current',unavailable=gaps,style=style,rules=rules['status'])
+
+    def _propose(self, state, spec, question, root, payload, sha):
+        name = spec['id']
+        actor = payload['coordinator']
+        D._require(actor['actor']==state['director_id'] and actor['actor']!=question['recipient']
+                   and 'bot_request_sha256' not in question and not question.get('default')
+                   and 'check_evidence' not in payload and question['phase']=='waiting' and state['phase']=='running'
+                   and payload['choice'] in self._option_ids(question['options']),
+                   'Propose one option for a waiting owner decision as the original coordinator')
+        _check_before_deadline(question)
+        proposal = dict(choice=payload['choice'],actor=actor['actor'],reference=actor['reference'],
+                        request_sha256=D._digest(payload))
+        if question.get('proposal'):
+            D._require(question['proposal']==proposal,'Review the existing pending confirmation')
+            return dict(status='pending-confirmation',proposal=proposal,run_sha256=sha)
+        _same_guard(sha,payload['expected_run_sha256'])
+        ctx = self._question_context(state,spec,question)
+        self._question_call(root,ctx,'director-question-check')
+        with self.store.lock(local_delivery=dict(kind='director-question-proposal',sha256=D._digest(proposal))):
+            rel,state,current = self._load(state['director_run_id'])
+            _same_guard(current,sha)
+            q = state['assignments'][name]['questions'][question['question_id']]
+            _check_before_deadline(q)
+            self._question_call(root,ctx,'director-question-check')
+            q['proposal'] = proposal
+            _question_event(state,'question-proposed',name,q,proposal_sha256=D._digest(proposal))
+            return dict(status='pending-confirmation',proposal=proposal,run_sha256=self._write(rel,state,sha))
+
+    def open_question(self, payload):
+        fields = self._question_fields()
+        if 'bot_request_sha256' in payload:
+            fields.add('bot_request_sha256')
+            D._require(D._sha(payload['bot_request_sha256']), 'Provide the exact bot request')
+        fields.update({'issue','sources','costs'} & payload.keys())
         D._object(payload, GUARD | fields)
         question = {key: payload[key] for key in fields}
         for key, kind in (('question_id', 'DQ'), ('attempt_id', 'DA'), ('child_run_id', 'WR'), ('task_id', 'T')):
             D._require(D.WF.valid_id(question[key], kind), 'Use the exact question, attempt and child identities')
         option_ids = self._option_ids(question['options'])
+        def valid(value):
+            return isinstance(value,str) and value.strip() and len(value)<=512
+        sources = question.get('sources',[])
+        costs = question.get('costs',{})
+        D._require(('issue' not in question or valid(question['issue']))
+                   and isinstance(sources,list) and len(sources)<=16 and all(valid(value) for value in sources)
+                   and isinstance(costs,dict) and costs.keys()<=option_ids and all(valid(value) for value in costs.values()),
+                   'Use short question references and known option costs')
         D._require(question['recommendation'] in option_ids and all(D._token(question[key]) for key in ('recipient', 'requester', 'key'))
                    and D._sha(question['start_receipt_sha256']) and isinstance(question['blocked_action'], str)
                    and question['blocked_action'].strip(), 'Question requires options, recommendation and exact scope')
@@ -2410,7 +3166,9 @@ class DirectorRun:
         assignment = state['assignments'][name]
         launched = assignment['dispatches'].get('start', {})
         D._require(launched.get('status') == 'recorded' and launched['receipt_sha256'] == question['start_receipt_sha256']
-                   and launched['result']['id'] == question['child_run_id'] and question['task_id'] == self._child_task(spec, assignment, 'start'),
+                   and launched['result']['id'] == question['child_run_id']
+                   and (question['task_id'] in spec['child']['ready_group']['members']
+                        if 'ready_group' in spec['child'] else question['task_id'] == self._child_task(spec, assignment, 'start')),
                    'Question requires the original exact child start receipt and task')
         context = {'plan_sha256': state['plan_sha256'], 'authority_ref': spec['authority_ref'],
                    'director_run_id': run_id, **question}
@@ -2427,11 +3185,17 @@ class DirectorRun:
             D._require(all(entry['phase'] == 'delivered' for entry in assignment['questions'].values()),
                        'Resolve the one open question before adding another')
             _same_guard(sha, payload['expected_run_sha256'])
-            self._question_call(root, self._question_context(state, spec, question), 'director-question-preflight')
             default = state['approved_defaults'].get(name, {}).get(question['key'])
             if default and (default['choice'] not in option_ids or not self.verify_pin(default['pin'])):
                 default = None
+            if 'bot_request_sha256' in question:
+                D._require(not any(q.get('bot_request_sha256') == question['bot_request_sha256']
+                                   for q in assignment['questions'].values()), 'Bot check already owns an exact attempt')
+                default = None
             question.update(phase='preparing', authority_ref=spec['authority_ref'], default=default)
+            blocker = self._question_blocker(state,spec,question,root)
+            question['blocker'] = dict(blocker, first_observed=D.WF.now())
+            self._question_call(root, self._question_context(state, spec, question), 'director-question-preflight')
             owner = {'kind': 'director-question-open', 'question_sha256': question['question_sha256']}
             with self.store.lock(local_delivery=owner):
                 rel, state, sha = self._load(run_id)
@@ -2469,19 +3233,47 @@ class DirectorRun:
         return ids
 
     def answer(self, payload):
-        fields = {'assignment_id', 'question_id', 'question_sha256', 'attempt_id', 'child_run_id', 'choice', 'disposition', 'owner'}
-        D._object(payload, GUARD | fields)
+        actor_type = 'coordinator' if 'coordinator' in payload else 'owner'
+        fields = {'assignment_id', 'question_id', 'question_sha256', 'attempt_id', 'child_run_id', 'choice', 'disposition', actor_type}
+        D._object(payload, GUARD | fields, {'check_evidence'})
         run_id, name, qid = (payload[key] for key in ('director_run_id', 'assignment_id', 'question_id'))
         _, state, sha = self._load(run_id)
         spec = self._assignment(state, name)
         root = self._area_for_run(state, spec)
-        owner = _host_owner(payload['owner'])
+        owner = payload[actor_type]
+        if actor_type == 'coordinator':
+            D._object(owner,{'actor','reference'})
+            D._require(D._token(owner['reference']) and D._token(owner['actor']), 'Provide the coordinator evidence')
+        else:
+            _host_owner(owner)
         question = state['assignments'][name]['questions'].get(qid)
         D._require(question is not None and all(question[key] == payload[key] for key in
                    ('question_sha256', 'attempt_id', 'child_run_id')),
                    'Use the exact original question, attempt and child run')
-        D._require(owner['actor'] == question['recipient'] == state['owner']['actor'],
-                   'Answer did not come from the addressed owner recipient')
+        self._verify_question(state,spec,question)
+        if actor_type=='coordinator' and payload['disposition']=='propose':
+            return self._propose(state,spec,question,root,payload,sha)
+        if actor_type == 'owner':
+            D._require(owner['actor'] == question['recipient'] == state['owner']['actor'],
+                       'Answer did not come from the addressed owner recipient')
+        if 'bot_request_sha256' in question:
+            proof = payload.get('check_evidence')
+            grant = state['bot_checks'][name]
+            D._object(proof, {'request_sha256','question_sha256','result_sha256'})
+            D._require(proof['request_sha256']==question['bot_request_sha256'] and D._sha(proof['result_sha256'])
+                       and proof['question_sha256']==question['question_sha256']
+                       and (actor_type=='owner' or owner['actor']==grant['coordinator'])
+                       and owner['actor'] in question['blocker']['eligible'] and owner['actor'] != grant['merger'],
+                       'Match the reviewer and exact bot check evidence')
+            D._require(payload['choice']=='checked' or payload['disposition']=='decline',
+                       'Keep the hold until the bot check is verified')
+            if question['phase']=='waiting':
+                current = self._question_blocker(state,spec,question,root)
+                D._require(owner['actor'] in current['eligible'] and current['scope']==question['blocker']['scope'],
+                           'Review current bot check eligibility')
+            owner = {**owner,'check_evidence':proof}
+        else:
+            D._require(actor_type == 'owner' and 'check_evidence' not in payload, 'Owner-only decision required')
         if question['phase'] not in {'answer-recorded', 'delivered'}:
             _same_guard(sha, payload['expected_run_sha256'])
             D._require(state['phase'] == 'running', 'Director run must be running before accepting an answer')
@@ -2492,7 +3284,7 @@ class DirectorRun:
             return {'status': 'waiting', 'question': question, 'run_sha256': sha}
         D._require(payload['disposition'] == 'answer' and payload['choice'] in self._option_ids(question['options']),
                    'Choose exactly one of the recorded question options')
-        answer = {'choice': payload['choice'], 'origin': 'owner', 'actor': owner['actor'],
+        answer = {'choice': payload['choice'], 'origin': actor_type, 'actor': owner['actor'],
                   'authority_ref': spec['authority_ref'], 'evidence_sha256': D._digest(owner)}
         return self._deliver(run_id, name, qid, sha, spec, root, answer, owner)
 
@@ -2515,9 +3307,11 @@ class DirectorRun:
             else:
                 D._require(state['phase'] == 'running' and question['phase'] == 'waiting', 'The exact question is not waiting in a running Director session')
                 _check_before_deadline(question)
+                if 'bot_request_sha256' not in question:
+                    self._require_owner_answer(state,spec,question,root,answer)
                 question.update(phase='answer-recorded', answer=answer, answered_at=D.WF.now())
                 if owner is not None:
-                    question['owner_evidence'] = owner
+                    question[answer['origin'] + '_evidence'] = owner
                 _question_event(state, 'answer-recorded', name, question, origin=answer['origin'])
                 sha = self._write(rel, state, sha)
         delivery = self._question_handoff(state, spec, question, root, 'director-question-release', answer)
@@ -2535,6 +3329,8 @@ class DirectorRun:
 
 def run(registry, planner, command, payload, *, compact_receipts=None):
     """Production bindings reuse registered plan and canonical owner sources."""
+    if command in PROJECT_PAUSE_COMMANDS:
+        return project_action(registry,command,payload)
     source_adapter = D.WF.owned_module('director_plan_runtime', Path(__file__).with_name('director-plan-adapters.py'))
     handoff_adapter = D.WF.owned_module('director_handoff_runtime', Path(__file__).with_name('director-handoff.py'))
     handoffs = handoff_adapter.DirectorHandoffs(registry, planner)
@@ -2584,10 +3380,14 @@ def run(registry, planner, command, payload, *, compact_receipts=None):
         return observed == {'status': 'verified', **expected}
 
     engine = DirectorRun(registry, planner.frozen, check_area, check_current, verify_pin, handoffs.superseded_assignments)
+    if command == 'observe-launches':
+        return engine.observe_launches(payload)
     if command == 'managed-selection':
         child = D.WF.Store(Path(payload['checkout']), neutral=True)
         target = _managed_target(child.root, payload.get('target_branch'))
         return engine.managed_selection(child, payload['queue_id'], target, payload.get('task_ids'))
+    if command == 'questions':
+        return engine.questions(payload)
     if command == 'run-status':
         return engine.status(payload, compact_receipts=compact_receipts)
     methods = {'update-reconcile': engine.reconcile_completed, 'run-start': engine.start, 'run-dispatch': engine.dispatch, 'run-release-child': engine.release_child,

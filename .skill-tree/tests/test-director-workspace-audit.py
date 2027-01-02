@@ -1,5 +1,6 @@
 """Exercise separate installed child validators through the Director audit entry."""
 import importlib.util
+from datetime import timedelta
 import json
 from pathlib import Path
 import re
@@ -56,6 +57,109 @@ class WorkspaceAuditTests(unittest.TestCase):
             [sys.executable, '-B', str(entry or CORE/'common/scripts/director-audit.py'),
              'operation-receipt', str(root.resolve()), '--input', str(payload)],
             capture_output=True, text=True, timeout=60)
+
+    def test_explicit_refresh_guards_target_and_pagination(self):
+        from unittest.mock import Mock
+        audit = FIXTURE.WF.owned_module('project_evidence_refresh', CORE/'common/scripts/director-workspace-audit.py')
+        adapter = Mock()
+        gh = adapter.GitHub.return_value
+        scope = dict(repository='fixture/zavod', target='develop', since='2026-12-24T00:00:00Z',
+                     until='2026-12-30T00:00:00Z')
+        gh.repository = scope['repository']
+        tip = {'commit': {'sha': 'a'*40}}
+        def refresh():
+            return audit.refresh_pulls(FIXTURE.DIRECTOR, adapter, self.repo, scope)
+        gh.gh.side_effect = [tip, [], {'commit': {'sha': 'b'*40}}]
+        self.assertRaises(ValueError, refresh)
+        gh.gh.side_effect = [ValueError('credentials unavailable')]
+        self.assertRaises(ValueError, refresh)
+        pr = dict(base=dict(ref='develop', repo=dict(full_name=gh.repository)), head=dict(sha='b'*40),
+                  merged_at=None, created_at=scope['since'], updated_at=scope['until'])
+        gh.gh.side_effect = [tip] + [[dict(pr, number=i*100+j+1) for j in range(100)] for i in range(5)]
+        self.assertRaises(ValueError, refresh)
+        gh.gh.side_effect = [tip, [dict(pr, number=12)], tip]
+        self.assertEqual(refresh()['pulls'][0]['number'], 12)
+        stamp = FIXTURE.DIRECTOR._utc
+        later = '2026-12-31T00:00:00Z'
+        snapshot = {'pulls': [dict(pr, number=12, updated_at=later, merged_at=later, merge='a'*40)]}
+        in_window = audit.window_pulls(FIXTURE.DIRECTOR, snapshot, stamp(scope['since']), stamp(scope['until']), stamp(later))
+        self.assertIsNone(in_window[0]['merge'])
+        self.assertTrue(all(call.args[:3] == ('api', '--method', 'GET') for call in gh.gh.call_args_list))
+
+    def test_reconciliation_compares_provider_history_without_mutation(self):
+        root, _, area = self.product('zavod')
+        repo = 'fixture/zavod'
+        self.git(root, 'remote', 'add', 'origin', 'https://github.com/' + repo)
+        self.register({**self.request, 'areas': [self.maint, area]})
+        head = self.git(root, 'rev-parse', 'HEAD')
+        end = FIXTURE.WF.now()
+        scope = dict(repository=repo, target='develop', since=(FIXTURE.DIRECTOR._utc(end)-timedelta(days=1)).isoformat(), until=end)
+        snapshot = dict(**scope, tip=head, observed_at=end, complete=True, pulls=[])
+        req = dict(**scope, snapshot=snapshot, provider_read=True)
+        def status():
+            return self.director.status({'area_ids': ['zavod'], 'reconcile': req})['reconciliation']
+        before = self.snapshot(root), self.snapshot(self.parent)
+        result = status()
+        self.assertEqual(result['verdict'], 'clear', result)
+        self.assertEqual(result, self.report('workspace-audit', {'project_ids': ['zavod'],
+                                                                 'reconcile': req})['reconciliation'])
+        self.assertNotIn(str(root), json.dumps(result))
+        req['require_trailers'] = True
+        self.assertEqual(status()['rows'][0]['code'], 'missing-task-trailer')
+        req.pop('require_trailers')
+        for field, value in [('complete', False), ('tip', 'a' * 40), ('observed_at', scope['since']),
+                             ('repository', 'fixture/other'), ('target', 'release')]:
+            with patch.dict(snapshot, {field: value}):
+                self.assertEqual(status()['verdict'], 'unknown')
+        with patch.dict(req, provider_read=False):
+            self.assertEqual(status()['verdict'], 'unknown')
+        with patch.dict(req, refresh=True):
+            req.pop('snapshot')
+            with patch.object(FIXTURE.WF, 'extension_review_helper', side_effect=ValueError('private')):
+                self.assertEqual(status()['verdict'], 'unknown')
+        self.assertEqual(before, (self.snapshot(root), self.snapshot(self.parent)))
+
+    def test_reconciliation_distinguishes_publication_external_and_unknown(self):
+        audit = FIXTURE.WF.owned_module('project_evidence', CORE/'common/scripts/director-workspace-audit.py')
+        scope = dict(repository='fixture/zavod', target='develop')
+        pulls = [dict(number=i, head='a'*40, merge=f'{i:040x}') for i in range(1, 16)]
+        pulls[-1]['merge'] = None
+        visual = dict(identity=dict(base_repository=scope['repository'], target_branch='develop', head='a'*40),
+                      pr=dict(number=15), status='review')
+        commits = {p['merge'] for p in pulls[:-1]}
+        rows = audit.compare_pulls(scope, pulls, [visual], commits, set())
+        self.assertEqual([r['code'] for r in rows], ['unmatched-merge']*14 + ['publication'])
+        scope['repository'] = visual['identity']['base_repository'] = 'fixture/china-graph'
+        pulls = [dict(number=i, head='a'*40, merge=f'{i:040x}') for i in range(74, 77)]
+        commits = {p['merge'] for p in pulls}
+        visual.update(pr=dict(number=74), status='merged', merge_commit=pulls[0]['merge'],
+                      review=dict(head='a'*40, target_branch='develop', base_oid='b'*40, unresolved=0, evidence=['approved']))
+        visual['identity']['base_oid'] = 'b'*40
+        def codes(records):
+            return [r['code'] for r in audit.compare_pulls(scope, pulls, records, commits, {(75, 'a'*40, pulls[1]['merge'])})]
+        self.assertEqual(codes([visual]), ['reviewed-merge', 'external-delivery', 'unmatched-merge'])
+        identity = dict(visual['identity'], remote='origin', remote_id='d'*64)
+        del identity['base_repository']
+        receipt = dict(visual, identity=identity, same_repository=True,
+                       pr=dict(number=74,url='https://github.com/fixture/china-graph/pull/74'))
+        def observed(record):
+            return audit.compare_pulls(scope,pulls,[record],commits,set(),origin_id='d'*64)[0]['code']
+        self.assertEqual(observed(receipt),'reviewed-merge')
+        for changed in (dict(identity=dict(identity,base_repository='other/project')),
+                        dict(identity=dict(identity,remote_id='e'*64)),dict(same_repository=False),
+                        dict(pr=dict(number=74,url='https://github.com/other/project/pull/74'))):
+            self.assertEqual(observed(dict(receipt,**changed)),'unmatched-merge')
+        self.assertEqual(codes([receipt])[0],'unmatched-merge')
+        pulls[2]['merge'] = pulls[1]['merge']
+        self.assertEqual(codes([visual])[2], 'unmatched-merge')
+        opening = dict(pulls[0], observed_merge=pulls[0]['merge'], merge=None)
+        self.assertEqual(audit.compare_pulls(scope, [opening], [visual], set(), set())[0]['code'], 'publication')
+        conflicting = dict(visual, pr=dict(number=75), merge_commit='9'*40)
+        self.assertEqual(codes([conflicting])[1], 'publication-mismatch')
+        self.assertEqual(codes([visual, visual])[0], 'ambiguous-publication')
+        visual['identity']['target_branch'] = 'release'
+        self.assertEqual(codes([visual])[0], 'publication-mismatch')
+        self.assertRaises(ValueError, audit.compare_pulls, scope, pulls*2, [], commits, set())
 
     def test_install_and_failed_recovery_are_readable_without_a_run(self):
         root = self.base/'setup-only'

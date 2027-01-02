@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "0491a50299c1e653ff148e444d9a06fcf4295e34c3f694d1d3047db045b05be9",
+  "identity": "c575f4d6bb86bb393186f5a29372e98827c1414d2eff21da1f4272d5806272cc",
   "operation": "skill-tree-clarify-tasks",
   "operations": {
     "skill-tree-2d": {
@@ -3861,7 +3861,7 @@
     "scripts/decision-governance.py": "63d054fc839af072c3ce3b26b8cccc4e6c85ec3515f32cf4056b6f89959f7bff",
     "scripts/decision-orchestration.py": "45020e6a3ad25c02195d910872e5bf3c449fec23c2db0032d8305e67f306c219",
     "scripts/development-policies.js": "9d3036e0dd2b2aaf070f3ec92f9e1d6d6830fe35cd8ebb1a78135c3ad792a2fd",
-    "scripts/director-dispatch.py": "f8652134ebf05f98cf61c9a0175ac5acc86256b565b8819c2c81153ba4236e56",
+    "scripts/director-dispatch.py": "501e659b0e7aa25c54521c59d755d4e41e210689c14ba9d5f28e7fa056b3c991",
     "scripts/package.json": "8005a3491db7d92f36ac66369861589f9c47123d3a7c71e643fc2c06168cd45a",
     "scripts/plugin-bindings.js": "6ae1378bd1fac584bb0145c815087a053eb716cb8d976f7e3ede8d4958966cba",
     "scripts/plugin-composition.js": "ebfd311ab7c42561be2d6aa674b5411520a96e3fb1712cdfe15bc97dd1bdc835",
@@ -3872,11 +3872,11 @@
     "scripts/plugin-registry.js": "7aefa14eab27e35d9687842e1d2ed0b2b5fc52c8dad4ccb1c0c6fa71ecdf7005",
     "scripts/plugin-runtime.js": "62caaa416cb4f375fef45edb71c1cbe3b2f9c0acb734a95e0b9099470cf6c8a5",
     "scripts/plugin-sources.js": "13d853f9e64dec84cf92f4026ac71e4384e186cd96200543e400a852a46e4693",
-    "scripts/run-workspaces.py": "2606687dec08f196a5f45a33a84e69a802624a28e86fdf28e481d763e1d72313",
+    "scripts/run-workspaces.py": "86ad44732ce397b8f3b779103c3222f5f4434227083e34ed10f087236801181b",
     "scripts/select-prioritized-task.py": "93f12ac5a333fb072bf8d9d849d08e3b422af856d582d492902647efe35c896f",
     "scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
     "scripts/validate-document-rules.py": "a0013d69b2908ffbe7e8187285105fd1ddb2acccb234925edb893e87b1512472",
-    "scripts/workflow-state.py": "278bd053d722f8bc2136667740b65be2adad0210d39493bbe165f8f787a823cc"
+    "scripts/workflow-state.py": "190cebae4321e87116d3474ab4dc1299fda2e7ae5277f0721c12161c949d3792"
   },
   "packages": {},
   "parameter_defaults": {},

@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "ab6a53e2878e54ea711169d0911119ebc979704b79582a43527305386886c8dc",
+  "identity": "b26e9273236c8ff262fb0108a1ab23d08d0dd800e032bdb7de9a1860f11da4db",
   "operation": "skill-tree-narative",
   "operations": {
     "skill-tree-2d": {
@@ -3922,7 +3922,7 @@
     "scripts/build-candidate.py": "8093cba4559abf10dbf36348a4cbcb292813a17c56ec5f0e6f568c50fde1a1ae",
     "scripts/decision-governance.py": "63d054fc839af072c3ce3b26b8cccc4e6c85ec3515f32cf4056b6f89959f7bff",
     "scripts/decision-orchestration.py": "45020e6a3ad25c02195d910872e5bf3c449fec23c2db0032d8305e67f306c219",
-    "scripts/director-dispatch.py": "f8652134ebf05f98cf61c9a0175ac5acc86256b565b8819c2c81153ba4236e56",
+    "scripts/director-dispatch.py": "501e659b0e7aa25c54521c59d755d4e41e210689c14ba9d5f28e7fa056b3c991",
     "scripts/narrative-route-check.py": "88bdd66fbaa9829a7b69843f8004516de28bbb30340c380bc5a3be64c0faa01d",
     "scripts/narrative-state.py": "ad6618d06fc1b2cac79694a64ff5733bdd03a330e0714851e04e185d108c1388",
     "scripts/package.json": "8005a3491db7d92f36ac66369861589f9c47123d3a7c71e643fc2c06168cd45a",
@@ -3935,10 +3935,10 @@
     "scripts/plugin-registry.js": "7aefa14eab27e35d9687842e1d2ed0b2b5fc52c8dad4ccb1c0c6fa71ecdf7005",
     "scripts/plugin-runtime.js": "62caaa416cb4f375fef45edb71c1cbe3b2f9c0acb734a95e0b9099470cf6c8a5",
     "scripts/plugin-sources.js": "13d853f9e64dec84cf92f4026ac71e4384e186cd96200543e400a852a46e4693",
-    "scripts/run-workspaces.py": "2606687dec08f196a5f45a33a84e69a802624a28e86fdf28e481d763e1d72313",
+    "scripts/run-workspaces.py": "86ad44732ce397b8f3b779103c3222f5f4434227083e34ed10f087236801181b",
     "scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
     "scripts/validate-document-rules.py": "a0013d69b2908ffbe7e8187285105fd1ddb2acccb234925edb893e87b1512472",
-    "scripts/workflow-state.py": "278bd053d722f8bc2136667740b65be2adad0210d39493bbe165f8f787a823cc"
+    "scripts/workflow-state.py": "190cebae4321e87116d3474ab4dc1299fda2e7ae5277f0721c12161c949d3792"
   },
   "packages": {},
   "parameter_defaults": {},

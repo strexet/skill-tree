@@ -18,11 +18,12 @@
     "scripts/build-candidate.py": "8093cba4559abf10dbf36348a4cbcb292813a17c56ec5f0e6f568c50fde1a1ae",
     "scripts/decision-governance.py": "63d054fc839af072c3ce3b26b8cccc4e6c85ec3515f32cf4056b6f89959f7bff",
     "scripts/decision-orchestration.py": "45020e6a3ad25c02195d910872e5bf3c449fec23c2db0032d8305e67f306c219",
-    "scripts/parallel-preview.py": "dfdf6b927ff4ae90aace102f146900e09487bda7cc85b7952451bc4facff907b",
-    "scripts/run-workspaces.py": "2606687dec08f196a5f45a33a84e69a802624a28e86fdf28e481d763e1d72313",
+    "scripts/director-state.py": "4bcf5739f110018bfd1f40c9e188b027c7610e0205b766daa207bc39148cc597",
+    "scripts/parallel-preview.py": "c5df9110e04f8752b5cf1d43438e252589bc7bc92e67b8f60860832ee1038064",
+    "scripts/run-workspaces.py": "86ad44732ce397b8f3b779103c3222f5f4434227083e34ed10f087236801181b",
     "scripts/validate-document-rules.py": "a0013d69b2908ffbe7e8187285105fd1ddb2acccb234925edb893e87b1512472",
-    "scripts/whats-next.py": "4c13e2dd796ac5682bd42e555d6d2023c658aaa214bd126f36924b13934232df",
-    "scripts/workflow-state.py": "278bd053d722f8bc2136667740b65be2adad0210d39493bbe165f8f787a823cc"
+    "scripts/whats-next.py": "03c65d98ea07cf37fbcd06b5a432b34d6e9ee2e62645fae91f9d21c426680be2",
+    "scripts/workflow-state.py": "190cebae4321e87116d3474ab4dc1299fda2e7ae5277f0721c12161c949d3792"
   },
   "schema": 1
 }

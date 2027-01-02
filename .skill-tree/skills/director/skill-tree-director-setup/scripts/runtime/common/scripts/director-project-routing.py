@@ -19,7 +19,7 @@ CORE_TASK_ROUTES = {
 }
 DIRECTOR_ROUTES = {
     'skill-tree-director-audit': ('workspace-audit', 'audit'),
-    'skill-tree-director-decide': ('run-status', None),
+    'skill-tree-director-decide': ('questions', 'status'),
     'skill-tree-director-install': ('preview', None),
     'skill-tree-director-intake': ('objective-preview', 'intake'),
     'skill-tree-director-plan': ('plan-preview', 'preview'),
@@ -444,6 +444,224 @@ def intake_guidance():
 
 
 def preview(D, root, workspace, settings, profile, products, request):
+    if not isinstance(request,dict) or not {'destination','owner_exception'} & request.keys():
+        return _route(D,root,workspace,settings,profile,products,request)
+    raw = request.get('destination')
+    D._require(isinstance(raw,str) and raw and '\x00' not in raw and '..' not in Path(raw).parts,
+               'Select a destination checkout')
+    path = workspace/raw
+    operation = request.get('operation')
+    mode = request.get('route','director')
+    D._require(isinstance(operation,str) and mode in ('director','direct'),'Select a known destination operation')
+    view = dict(status='prerequisite',operation=operation,route=mode)
+    service = D.DirectorRegistry(root)
+    registry,bindings,revision = service._load()
+    try:
+        item = D.destination_identity(workspace,path,registry,bindings)
+    except (ValueError,OSError,RuntimeError,subprocess.TimeoutExpired):
+        return dict(view,limitations=['verify-destination-identity'])
+    if item['queue_id']:
+        matches = [p for p in products if p['queue_id']==item['queue_id'] and p['state']=='available'
+                   and request.get('project_id',p['id'])==p['id']]
+        D._require(len(matches)==1 and 'owner_exception' not in request,
+                   'Select the original registered destination and project')
+        selected = dict(request,project_id=matches[0]['id'])
+        selected.pop('destination')
+        result = _route(D,root,workspace,settings,profile,products,selected)
+    else:
+        core,_ = installed_operations(D,root)
+        D._require(operation in TASK_ROUTES or operation in core or operation=='project-read',
+                   'Select an installed direct project operation')
+        scope = D._digest([str(workspace),item,operation,'direct'])
+        if 'owner_exception' not in request:
+            return dict(view,limitations=['unregistered-destination'],command='project-preview',
+                        registration=dict(kind='existing',path=str(path)),exception_scope=scope)
+        D._object(request,{'operation','route','destination','owner_exception'})
+        grant = request['owner_exception']
+        D._object(grant,{'kind','actor','reference','scope'})
+        D._require(mode=='direct' and grant['kind']=='owner-message' and D._token(grant['actor'])
+                   and isinstance(grant['reference'],str) and grant['reference'].strip() and grant['scope']==scope,
+                   'Confirm the exact direct destination exception with the owner')
+        rules = D.owner_rules(root,[])
+        effect = TASK_ROUTES.get(CORE_TASK_ROUTES.get(operation,operation),(None,None))[1]
+        limits = rules.get('defaults',{})
+        effects = {effect,'direct'}
+        if operation=='skill-tree-full-cycle':
+            effects.update(('intake','process','launch','publish','merge','pr'))
+        if (rules['status'] not in ('absent','current') or effects.intersection(limits.get('prohibit',[]))
+                or any(effects.intersection(row.get('prohibit',[])) for row in limits.get('branches',{}).values())):
+            return dict(view,limitations=['verify-owner-rules'])
+        result = dict(view,status='preview',execution='direct-handoff',destination=str(path),
+                      exception_scope=scope,owner_sha256=D._digest(grant),owner_rules=rules,
+                      limitations=['owner-scoped-work-only','no-director-effects'])
+    D._require(service._load()[2]==revision and D.destination_identity(workspace,path,registry,bindings)==item,
+               'Refresh the changed destination')
+    return result
+
+
+def _route(D, root, workspace, settings, profile, products, request):
+    if not isinstance(request, dict) or 'executor_review' not in request:
+        return _owner_preview(D, root, workspace, settings, profile, products, request)
+    route = dict(request)
+    review = route.pop('executor_review')
+    D._require(isinstance(review, dict) and route.get('operation') == 'skill-tree-full-cycle'
+               and D._token(route.get('project_id')), 'Select a registered Full Cycle route')
+    result = _preview(D, root, workspace, settings, profile, products, route)
+    if result['status'] != 'preview':
+        return result
+    project = result['project']
+    D._require('preview' in project['allowed_effects'] and 'launch' in project['allowed_effects'],
+               'Current project preview and launch eligibility required')
+    store = D.WF.Store(Path(project['checkout']), route_queue=False, neutral=True)
+    text = store.text()
+    state = store.load(text)
+    queue = state['run_registry']
+    queue_sha = D.WF.digest(text.encode())
+    D._require(queue['queue_id'] == project['queue_id'] and result.get('queue_sha256', queue_sha) == queue_sha,
+               'Refresh project and queue evidence')
+    selected = [project['id']] if 'status' in project['allowed_effects'] else []
+    rules = D.owner_rules(root, selected)
+    hold = rules['status'] not in ('absent', 'current')
+    ids = result.get('task_ids', [])
+    target = result.get('target_branch')
+    grant = checkpoint = None
+    mode = 'ready' if ids else 'fresh'
+    cycle = result.get('full_cycle') or {}
+    ready_scope = cycle.get('ready_scope') or cycle.get('start',{}).get('ready_scope')
+    source = review.get('original_request')
+    remaining = list(ids)
+    if mode == 'ready':
+        D._require(D._sha(ready_scope), 'Refresh the exact Ready selection')
+    if 'resume_run_id' in review:
+        run_id = review['resume_run_id']
+        D._require(D.WF.valid_id(run_id, 'WR') and run_id in queue['runs'] and not ids and 'full_cycle' not in route,
+                   'Select one exact live checkpoint without a new scope')
+        run = queue['runs'][run_id]
+        target = D.WS.effective_delivery_target(run, store.root, observe=store.owned)
+        grant = D.WS.effective_delivery_authorization(run, store.root, observe=store.owned)
+        D._require(run['phase'] not in {'cancelled', 'completed'} and route.get('target_branch', target) == target,
+                   'Resume requires the original active target')
+        checkpoint = D._digest([run, {k: v for k, v in state['task_progress'].items() if v.get('run_id') == run_id}])
+        ids, mode = run['snapshot'], 'resume'
+        remaining = [tid for tid in ids if tid not in run['completed_ids']]
+        hold = (hold or not run.get('delivery', {}).get('final_qualification')
+                or run.get('workspace_state') != 'ready' or run.get('stop_reason') or run.get('director_question_hold')
+                or run['phase'] in ('blocked', 'stopped', 'paused') or not remaining
+                or (D.WS.director_dispatched(run) and result['route'] != 'director')
+                or any(queue['claims'].get(tid) != run_id for tid in remaining))
+    if mode == 'fresh':
+        hold = hold or not set(REQUEST_ROUTES['fresh-implementation'][1]) <= set(project['allowed_effects'])
+        D._require(('full_cycle' in route or isinstance(source, str) and source.strip()),
+                   'Bind the original request or exact intake batch')
+    else:
+        D._require(source is None, 'Use the existing Ready selection or run')
+    D._require(target, 'Select an exact current target')
+    installation, profile_sha = D._read(store.root, '.skill-tree/installation/profile.json')
+    D._require(isinstance(installation, dict), 'Restore the registered project profile')
+    bindings = installation.get('plugins') or {}
+    D._require(not bindings.get('unresolved'), 'Resolve required plugin bindings before route review')
+    operations = {'skill-tree-full-cycle', 'skill-tree-pr-review-cycle', 'skill-tree-implement-next-future-task',
+                  'skill-tree-implement-all', 'skill-tree-work-through-next'}
+    if mode == 'fresh':
+        operations.update(('skill-tree-add-pending-task', 'skill-tree-process-future-pending'))
+    plugins = sorted({entry['plugin_id'] for entry in bindings.get('definitions', [])
+                      if entry['operation'] in operations})
+    scope = dict(project_id=project['id'], queue_id=queue['queue_id'], queue_sha256=queue_sha,
+                 request_sha256=D._digest([route, source]), profile_sha256=profile_sha, plugins=plugins, task_ids=ids,
+                 ready_scope=ready_scope, remaining=remaining,
+                 dependencies=result.get('required_dependency_ids', []), target=target, mode=mode,
+                 checkpoint=checkpoint, trailer=D.WS.hidden_install(store.root) is None,
+                 effects=sorted(project['allowed_effects']), rules_sha256=D._digest(rules), route=result['route'])
+    compiler = D.WF.owned_module('director_executor_plan', Path(__file__).with_name('director-plans.py'))
+    authority = grant if grant is not None else review.get('authority', {})
+    D._require(isinstance(authority, dict), 'Use exact owner evidence')
+    if rules['status'] == 'current':
+        if result['route'] == 'direct' and not D.restrict_actors(rules, project['id'], target, 'direct', ['coordinator']):
+            hold = True
+        for step in compiler.executor_steps(scope, authority):
+            effect = {'implement': 'launch', 'reconcile': 'resume', 'validate': 'launch', 'review': 'launch',
+                      'pr-review': 'pr'}.get(step['action'], step['action'])
+            if not D.restrict_actors(rules, project['id'], target, effect, [step['actor']]):
+                hold = True
+    scope['owner_hold'] = bool(hold)
+    def independent(identity, key):
+        if not D.WF.valid_id(identity, 'DO'):
+            return False
+        try:
+            helper = D.WF.owned_module('route_decision', Path(__file__).with_name('decision-orchestration.py'))
+            frame = helper.read(store, identity)
+            helper.fresh_plan(store, frame)
+            helper.clear_decision(store, frame)
+            receipt = frame['plan_acceptance']
+            context = frame['context']
+            if mode == 'fresh':
+                if context['kind'] != 'request' or context['id'] != scope['request_sha256']:
+                    return False
+            elif (context.get('task_ids') != ids or context.get('run_id') != review.get('resume_run_id')
+                  or context['kind'] not in (('controller',) if mode == 'resume' else ('task', 'task-group'))):
+                return False
+            D.WF.orchestration_plan_file(store, context, frame['plan'])
+            if (D.WF.actual_hook_context(store, context) != context
+                    or D.WF.orchestration_execution_snapshot(store, context) != frame['execution_snapshot']):
+                return False
+            if (frame['plan']['digest'] == key and receipt['context_identity']['plan_digest'] == key
+                    and receipt['answer'] == 'accept' and receipt['origin']['kind'] == 'delegated-agent'
+                    and receipt['actor']['context_id'] != frame['executor']['context_id']
+                    and not frame.get('owner_question') and 'resolver' in receipt['role_receipts']):
+                return {'orchestration_id': identity, 'decision_id': receipt['decision_id'], 'digest': receipt['digest']}
+            return False
+        except (ValueError, KeyError, TypeError, OSError):
+            return False
+    decision = compiler.review_executor(scope, review, frozen_grant=grant, semantic_check=independent)
+    D._require(store.text() == text and store.load(text) == state and D._read(store.root, '.skill-tree/installation/profile.json')[1] == profile_sha
+               and D.owner_rules(root, rules.get('selected', [])) == rules, 'Refresh changed route inputs')
+    return {'status': 'prerequisite' if decision['severity'] == 'blocking' else 'reviewed',
+            'execution': 'review-only', 'executor_review': decision, 'route': scope['route'],
+            'project_id': project['id'], 'target_branch': target, 'request_sha256': scope['request_sha256']}
+
+
+def _owner_preview(D, root, workspace, settings, profile, products, request):
+    result = _preview(D, root, workspace, settings, profile, products, request)
+    selected = result['project']['id'] if 'project' in result else request.get('project_id')
+    scope = [item['id'] for item in products if 'status' in item['allowed_effects']
+             and ('project' not in result and selected is None or item['id'] == selected)]
+    rules = D.owner_rules(root, scope)
+    result = {**result, 'owner_rules': rules}
+    if rules['status'] == 'absent' or result.get('status') != 'preview':
+        return result
+    operation = request.get('operation') or result.get('candidate_operation')
+    task = CORE_TASK_ROUTES.get(operation, operation)
+    effects = set(result.get('required_effects', []))
+    if task in TASK_ROUTES:
+        effects.add(TASK_ROUTES[task][1])
+    if operation == 'skill-tree-full-cycle':
+        effects.update(('launch', 'pr', 'publish', 'merge'))
+        if 'task_ids' not in request and 'task_ids' not in result:
+            effects.update(('intake', 'process'))
+    if operation in ('profile-refresh', 'package-update'):
+        effects.add('install')
+    if request.get('route') == 'direct':
+        effects.add('direct')
+    if not effects:
+        return result
+    reason = None
+    if rules['status'] != 'current' or (selected and selected not in scope):
+        reason = 'verify-owner-rules'
+    else:
+        limits = rules['projects'].get(selected, rules['defaults'])
+        branches = limits.get('branches', {})
+        target = request.get('target_branch') or result.get('target_branch') or (result.get('full_cycle') or {}).get('target_branch')
+        if effects.intersection(limits['prohibit']) or effects.intersection(branches.get(target, {}).get('prohibit', [])):
+            reason = 'owner-prohibition'
+        elif not target and any(effects.intersection(row['prohibit']) for row in branches.values()):
+            reason = 'verify-owner-branch'
+    if reason:
+        return {'status': 'prerequisite', 'route': result.get('route'), 'operation': operation,
+                'owner_rules': rules, 'limitations': [*result.get('limitations', []), reason]}
+    return result
+
+
+def _preview(D, root, workspace, settings, profile, products, request):
     if isinstance(request, dict) and 'request_text' in request:
         core, _ = installed_operations(D, root)
         return recommend_request(D, workspace, products, core, request)
@@ -519,19 +737,25 @@ def preview(D, root, workspace, settings, profile, products, request):
         summary.update(execution='director', entry=package_entry(D, root, settings, profile, skill), command=command)
         if command == 'objective-preview':
             summary.update(intake_guidance())
+        if command=='questions' and chosen is None:
+            return dict(summary,status='preview',input={},limitations=[])
         if operation == 'workspace-status':
             D._require(chosen is None, 'Use status to select an exact project')
         workspace_scope = (command in {'workspace-audit', 'project-menu', 'project-preview'} or
                            operation == 'workspace-status') and chosen is None
         if workspace_scope:
             selectors = {'area_ids':[item['id'] for item in products if 'status' in item['allowed_effects']]} if command == 'status' else {}
+            if operation=='workspace-status':
+                selectors['workspace_discovery'] = True
             return {**summary, 'status':'preview', 'projects':products, 'input':selectors, 'limitations':[]}
         project = project_for(D, workspace, products, chosen)
         denied = effect is not None and effect not in project['allowed_effects']
         if denied:
             return {**summary, 'project':project, 'status':'prerequisite',
                     'limitations':[f'director-{effect}-not-authorized']}
-        if command == 'status':
+        if command=='questions':
+            summary['input'] = {'area_ids':[project['id']]}
+        elif command == 'status':
             summary['input'] = {'area_ids':[project['id']], 'project_work':{'area_id':project['id']}}
         elif command == 'workspace-audit':
             summary['input'] = {'project_ids':[project['id']]}
@@ -571,6 +795,16 @@ def preview(D, root, workspace, settings, profile, products, request):
                 launch = cycle['start']
                 launch['director_ready'] = D.WF.ready_director_route(Path(root),project['id'],launch['ready_scope'])
             result.update(ready_summary(cycle), full_cycle=cycle, delivery_requires='explicit-owner-pr-grant')
+            if mode=='director' and cycle['mode']=='all':
+                store = D.WF.Store(Path(project['checkout']),route_queue=False,neutral=True)
+                group = D.WF.ready_group(store,project,selection['task_ids'],cycle['target_branch'])
+                D._require(group['core_scope']==cycle['start']['ready_scope'],'Refresh the original Ready group')
+                cycle.pop('start')
+                cycle['ready_scope'] = group['ready_scope']
+                result.update(execution='director-assignment',delivery_requires='frozen-assignment-grant',
+                              director_assignment=dict(area_id=project['id'],role=project['role'],capability='core-task',
+                                  workspace='recorded-worktree',effects=['launch'],target_branch=cycle['target_branch'],
+                                  write_paths=group['write_paths'],resources=group['resources'],child=dict(ready_group=group)))
             if mode == 'director' and cycle['mode'] == 'next' and not cycle['required_dependency_ids']:
                 result['director_assignment'] = {'task_id':cycle['selector'], 'target_branch':cycle['target_branch'],
                                                  'full_cycle_delivery':True, 'delivery_requires':'frozen-assignment-grant'}

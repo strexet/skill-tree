@@ -147,6 +147,42 @@ test('Director lists the exact closure, dry-run is byte-neutral, and the owned p
   const status = invoke();
   assert.equal(status.status, 2, status.stdout + status.stderr);
   assert.match(status.stdout, /Register Director areas before requesting status/);
+  const selected = path.join(directory, 'selected');
+  write(selected, '.skill-tree/director/registry.json', JSON.stringify({
+    schema: 1, director_id: 'rules-probe', revision: 1, areas: {},
+  }));
+  const rule = '.skill-tree-owner.json';
+  write(unrelated, rule, '{"schema":1,"style":"compact"}');
+  const observe = () => JSON.parse(pass(spawn(PYTHON, ['-B', executable, 'status', selected],
+    { cwd: unrelated }))).owner_rules;
+  assert.equal(observe().status, 'absent');
+  const source = write(selected, rule, '{"schema":1,"style":"detailed"}');
+  const decision = 'skill-tree-director-decide';
+  const decisionRoot = path.join(unrelated,decision);
+  fs.cpSync(path.join(project, AGENTS, decision),decisionRoot,{recursive:true});
+  const questions = () => JSON.parse(pass(spawn(PYTHON,
+    ['-B',path.join(decisionRoot,'scripts/director-entry.py'),'questions',selected],{cwd:unrelated})));
+  const snapshot = installation.treeHash(directory, 'selected');
+  assert.equal(observe().style, 'detailed');
+  const result = questions();
+  assert.equal(result.style,'detailed');
+  assert.equal(result.owner_count,0);
+  assert.deepEqual(result.questions,[]);
+  assert.deepEqual(questions(),result);
+  const ownerStatus = () => JSON.parse(pass(spawn(PYTHON,['-B',executable,'owner-status',selected],{cwd:unrelated})));
+  const report = ownerStatus();
+  assert.equal(report.questions.command,'questions');
+  assert.deepEqual(report.questions.input,{});
+  assert.equal(report.questions.owner_count,result.owner_count);
+  assert.equal(report.questions.coverage,result.coverage);
+  assert.deepEqual(report.parallel,[]);
+  assert.deepEqual(report.owner_actions,{questions:[],reviews:[]});
+  assert.deepEqual(report.route_warnings,[]);
+  assert.deepEqual(ownerStatus(),report);
+  assert.equal(installation.treeHash(directory, 'selected'), snapshot);
+  fs.unlinkSync(source);
+  fs.symlinkSync(path.join(unrelated, rule), source);
+  assert.equal(observe().status, 'unavailable');
   const modified = 'scripts/runtime/common/scripts/director-state.py';
   const sentinel = path.join(unrelated, 'tamper-ran');
   write(isolated, modified, `from pathlib import Path\nPath(${JSON.stringify(sentinel)}).touch()\n`);
@@ -365,7 +401,7 @@ test('guided bootstrap applies only the reviewed projects and resumes a partial 
   git(existing, 'worktree', 'add', '-b', 'linked-existing', alias);
   fs.mkdirSync(path.join(existing, 'notes'));
   const area = (id, role, project, flavor) => ({
-    id, role, capabilities: ['review-source'], allowed_effects: ['status'], project,
+    id, role, capabilities: ['review-source'], allowed_effects: id === 'existing' ? ['status', 'preview', 'launch'] : ['status'], project,
     ...(flavor ? { source: approvedSource, flavor } : {}),
   });
   const request = {
@@ -488,10 +524,52 @@ test('guided bootstrap applies only the reviewed projects and resumes a partial 
   assert.match(moved.stdout, /Symlink in approved setup destination/);
   fs.unlinkSync(web);
   fs.renameSync(web + '-moved', web);
-  fs.appendFileSync(path.join(root, '.skill-tree/documents/project.md'), 'New project work.\n');
+  const projectDocument = path.join(root, '.skill-tree/documents/project.md');
+  const projectBytes = fs.readFileSync(projectDocument);
+  fs.appendFileSync(projectDocument, 'New project work.\n');
   const changed = invoke('setup-bootstrap', input);
   assert.equal(changed.status, 2);
   assert.match(changed.stdout, /setup file identity changed/);
+  // Register the exact prepared area, then remove access to the setup source.
+  fs.writeFileSync(projectDocument, projectBytes);
+  const scope = {director_id: request.director_id, prepared_preview_sha256: preview.preview_sha256};
+  const registration = JSON.parse(pass(invoke('setup-preview', scope)));
+  pass(invoke('setup-apply', {...scope, expected_preview_sha256: registration.preview_sha256}));
+  const operation = 'skill-tree-director-run';
+  const isolated = path.join(directory, 'detached', operation);
+  fs.cpSync(path.join(root, AGENTS, operation), isolated, {recursive: true});
+  fs.renameSync(source, source + '-offline');
+  const route = (command, value) => {
+    const input = write(directory, 'pause-request.json', JSON.stringify(value));
+    return JSON.parse(pass(spawn(PYTHON, ['-B', path.join(isolated, 'scripts/director-entry.py'),
+      command, root, '--input', input], {cwd: isolated})));
+  };
+  const selection = {project_id: 'existing'};
+  const available = route('project-pause-status', selection);
+  assert.equal(available.route.queue_id, queue);
+  const owner = {kind: 'owner-message', actor: 'owner', reference: 'pause-request'};
+  const generation = available.next_generation;
+  const held = route('project-pause', {...available.route, generation, owner,
+    reason: 'Observe other work', release_actor: 'owner', release_condition: 'Review the handoff'});
+  const status = route('project-pause-status', selection);
+  assert.equal(status.release_actor, 'owner');
+  assert.equal(status.release_condition, 'Review the handoff');
+  assert.ok(Number.isInteger(status.duration_seconds) && status.duration_seconds >= 0);
+  assert.equal(status.requested_at, held.requested_at);
+  assert.ok(status.pending[run.id]);
+  route('project-pause-ack', {...selection, generation, participant: run.id,
+    checkpoint: status.pending[run.id], actor: 'executor', reference: 'stopped'});
+  const inspect = {...selection, generation, observations: {}};
+  const plan = route('project-resume-preview', inspect);
+  assert.equal(plan.steps[run.id].held, true);
+  const release = {...inspect, owner: {...owner, reference: 'release-request'},
+    condition_evidence: 'handoff-reviewed', expected_plan_sha256: plan.plan_sha256};
+  const receipt = route('project-resume', release);
+  assert.equal(receipt.dispatched, false);
+  assert.deepEqual(route('project-resume', release), receipt);
+  assert.equal(route('project-pause-status', selection).duration_seconds, receipt.plan.duration_seconds);
+  assert.deepEqual(preserve.map(relative => read(existing, relative)), previous);
+
 });
 
 test('claude-code routing names every role agent and refreshes owned blocks without --with-init', t => {
@@ -543,4 +621,74 @@ test('the claude-code core bridge names role agents and refreshes an older owned
   pass(install());
   assert.equal(read(project, 'CLAUDE.md').toString('utf8'), current);
   pass(install('--verify'));
+});
+
+test('owned compact events use only installed readers and leave unrelated sessions silent', t => {
+  const {directory,project,unrelated}=fixture(t);
+  const env = {...process.env,HOME:unrelated};
+  const local='.claude/settings.local.json';
+  const install=(...args)=>spawn(process.execPath,[CLI,'--target',project,'--non-interactive','--only','claude-code',...args],{env});
+  const group=()=>json(project,local).hooks.SessionStart[0];
+  const event=(source='compact',hook_event_name='SessionStart',extra={})=>{
+    const input=JSON.stringify({source,hook_event_name,cwd:project,transcript_path:'/unused/private',...extra});
+    return pass(spawn('/bin/sh',['-c',group().hooks[0].command],{cwd:project,input,env,timeout:6000}));
+  };
+  const direct=['--project','--flavor','general','--skills','skill-tree-whats-next'];
+  git(project,'init','-b','develop');
+  git(project,'-c','user.name=Fixture','-c','user.email=test@example.invalid','commit','--allow-empty','-m','Initial');
+  const copy=path.join(directory,'copy');
+  for(const name of ['common','config','lib','bin','templates','domains','src','tests/fixtures/director']){
+    fs.cpSync(path.join(SOURCE,name),path.join(copy,name),{recursive:true});
+  }
+  pass(spawn(process.execPath,[path.join(copy,'bin/install.js'),'--target',project,'--non-interactive','--only','claude-code',...direct],{env}));
+  fs.rmSync(copy,{recursive:true});
+  write(project,QUEUE,'# Future\n\n## Pending Task Format\n\nFixed fields.\n\n## Pending Queue\n\n## Prioritized Next Changes\n\n## Backlog\n');
+  const runtime=path.join(project,'.skill-tree/installation/source/common/scripts');
+  pass(spawn(PYTHON,['-B',path.join(runtime,'workflow-state.py'),'workspace-setup',project],{cwd:project,env}));
+  assert.match(event(),/Core/);
+  const pause='.skill-tree/artifacts/project-pauses/000000000001.json';
+  write(project,pause,JSON.stringify({schema:1,generation:1,phase:'held',request_sha256:'a'.repeat(64),reason:'private'}));
+  assert.match(event(),/^PAUSED/);
+  assert.doesNotMatch(event(),/private/);
+  for(const source of ['startup','resume','clear','fork'])assert.equal(event(source),'');
+  assert.equal(event('compact','PreCompress'),'');
+  assert.equal(event('compact','SessionStart',{transcript_path:'x'.repeat(65537)}),'');
+  const slow=write(unrelated,'git','#!/bin/sh\nsleep 8\n');
+  fs.chmodSync(slow,0o700);
+  env.PATH=unrelated+':'+process.env.PATH;
+  assert.match(event(),/HOLD.*timeout/);
+  env.PATH=process.env.PATH;
+  const helper=path.join(runtime,'whats-next.py');
+  const original=fs.readFileSync(helper);
+  fs.appendFileSync(helper,'\nprint("do not run")\n');
+  assert.match(event(),/^HOLD/);
+  fs.writeFileSync(helper,original);
+  pass(install(...direct,'--uninstall'));
+  assert.ok(!fs.existsSync(path.join(project,local)));
+  // A dedicated workspace owns settings at the outer launcher.
+  pass(install('--flavor','director'));
+  pass(install('--flavor','director','--verify'));
+  assert.match(event(),/^PAUSED.*Director menu/s);
+  const workspace=require('../lib/director-workspace.js');
+  const provider=require('../config/providers.json').providers.find(item=>item.id==='claude-code');
+  for(const name of ['common','config','lib','bin','templates','domains','src','tests/fixtures/director']){
+    fs.cpSync(path.join(SOURCE,name),path.join(copy,name),{recursive:true});
+  }
+  fs.appendFileSync(path.join(copy,'common/scripts/whats-next.py'),'\n# reviewed reader update\n');
+  const descriptor='.skill-tree/.director/workspace.json';
+  const edits=workspace.workspaceFiles(project,copy,{}).filter(row=>row.before!==row.after);
+  assert.deepEqual(edits.map(row=>row.path).sort(),[local,descriptor]);
+  const updated=edits.find(row=>row.path===local);
+  assert.ok(updated.remove.length<=128 && updated.insert.length<=128);
+  const originalUnlink=fs.unlinkSync;
+  const fail=t.mock.method(fs,'unlinkSync',file=>{
+    if(file===path.join(project,local))throw Error('interrupted hook removal');
+    return originalUnlink(file);
+  });
+  assert.throws(()=>workspace.removeDirector(project,SOURCE,[provider]),/interrupted hook removal/);
+  fail.mock.restore();
+  assert.ok(json(project,descriptor).providers.includes('claude-code'));
+  assert.ok(group());
+  pass(install('--flavor','director','--uninstall'));
+  assert.ok(!fs.existsSync(path.join(project,local)));
 });

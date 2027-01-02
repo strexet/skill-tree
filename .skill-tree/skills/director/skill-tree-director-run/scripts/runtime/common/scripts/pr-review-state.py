@@ -1652,12 +1652,66 @@ def matching_publication_run(registry, canonical, caller, record, relative, *, a
     if len(matches) > 1:
         raise ReviewError('Publication run identity is ambiguous')
     if matches:
+        require_group_authority(matches[0],record)
         ws.verify_delivery_remote(canonical, matches[0].get('delivery',{}).get('directed_remote',{}))
         limit = matches[0].get('delivery',{}).get('directed_authorization')
         if limit and (limit['target_branch'] != saved['target_branch']
                       or record.get('authorization',{}).get('merge') and limit['merge'] is not True):
             raise ReviewError('The directed publication exceeds the assignment grant')
     return matches[0] if matches else None
+
+
+def require_group_authority(run, record):
+    group = ws.group_delivery(run)
+    if not group:
+        return
+    original = run['delivery']['directed_authorization']
+    approved = dict(origin='owner',pr=True,merge=group['merge'],target_branch=group['target'],
+                    instruction_digest=digest(instructions(instruction_lines(original['owner_instruction']))))
+    if (record.get('authorization')!=approved or (group['publication_id'] is not None
+            and group['publication_id']!=record.get('publication_id'))):
+        raise ReviewError('Restore the original group publication and owner instruction')
+
+
+def require_group_validation(store, record):
+    # After integration the remote target ref has moved. Rebuild the original
+    # candidate from the reviewed pair and the retained source registration.
+    state = record['final_validation']
+    identity = record['identity']
+    selected = str(store.source_root)
+    with offline_candidate_git():
+        root, registration = ws.verified_pr_source_worktree(
+            store.root,selected,identity['source_branch'],identity['head'],
+            owned_entries=selected_owned_profile_entries(selected))
+        checkout = digest(dict(path=str(root),registration=registration['checkout']))
+        files = existing_source_files(dict(path=str(root)),identity)
+        if not state.get('attempts') or not state.get('checks') or not effective_final_checks(state):
+            raise ReviewError('Restore the passing group validation receipts')
+        candidate = final_validation_candidate(record,dict(identity,pr=record['pr'],changed_files=files))
+        if state.get('code_review')!=candidate or not current_final_pass(root,state,candidate,checkout):
+            raise ReviewError('Restore passing group validation for the exact reviewed candidate')
+
+
+def require_group_merge(run, record, publication_id):
+    require_group_authority(run,record)
+    group = ws.group_delivery(run)
+    delivery = run['delivery']
+    identity = record['identity']
+    pair = {key:identity[key] for key in ('head','base_oid','target_branch')}
+    if (not group or not group['merge'] or not publication_id or publication_id!=group['publication_id']
+            or record.get('status')!='merged' or delivery.get('status')!='merged'
+            or not delivery.get('order_completed') or not publication_complete(record)
+            or (record.get('final_validation') or {}).get('phase')!='qualified'
+            or record.get('local_target_sync')!=delivery.get('local_target_sync')
+            or not delivery.get('pr') or record.get('pr')!=delivery['pr']
+            or record.get('merge_commit')!=delivery.get('merge_commit')
+            or record.get('final_qualification')!=delivery.get('final_qualification')
+            or (record.get('final_qualification') or {}).get('run_id')!=run['id']
+            or not any(op.get('state')=='confirmed' and (op.get('result') or {}).get('merged') is True
+                       and op['result'].get('sha')==record.get('merge_commit')
+                       and all((op.get('reviewed_pair') or {}).get(k)==v for k,v in pair.items())
+                       for op in record.get('operations',{}).values())):
+        raise ReviewError('Reconcile the current reviewed group merge before completing the assignment')
 
 
 def bind_full_cycle_qualification(record, run, snapshot, payload, params=None, *, prior=None, root=None, observe=None):
@@ -1673,6 +1727,7 @@ def bind_full_cycle_qualification(record, run, snapshot, payload, params=None, *
         return
     if not run or (selected is not None and selected!=run['id']):
         raise ReviewError('Select the exact registered Full Cycle run for the publication')
+    require_group_authority(run,record)
     ws.require_retarget_reconciliation(run,root,observe=observe)
     if retargeted:
         require_retarget_publication_effect(run,root,record,observe=observe)
@@ -3511,6 +3566,7 @@ def final_validation_transition(store, record, snapshot, request):
             if ws.local_git(root, 'check-ignore', '--quiet', '--', path,
                             accepted=(0, 1), literal_pathspecs=False).returncode:
                 raise ReviewError(f'Git must ignore final validation receipt path {path} before preparation')
+        ws.guard_project(store.root,'final validation launch')
         attempts[attempt_id] = {'candidate': candidate, 'checkout': checkout, 'status': 'prepared',
                                 'registration': registration}
     else:
@@ -3576,6 +3632,57 @@ def ready(record,snapshot,*,store=None):
     if snapshot.get('required_checks_missing'):raise ReviewError('Required checks are missing')
     record['ci']='not-configured' if not checks else 'required-checks-passed'
     record['status']='pr-ready';return record
+
+def owner_review(root, run, record, observation, now, *, source=None):
+    """No provider access. Require fresh evidence against the local publication and both refs."""
+    snapshot = observation['snapshot']
+    observed = datetime.fromisoformat(observation['observed_at'].replace('Z','+00:00'))
+    scope = record['identity']
+    delivery = run['delivery']
+    pr = record['pr']
+    review = record.get('review') or {}
+    validation = record.get('final_validation')
+    if (not observed.tzinfo or not 0<=(now-observed).total_seconds()<=300
+            or run['phase']!='completed' or run.get('stop_reason') or run.get('director_question_hold')
+            or delivery.get('status')!='pr-ready' or record.get('status')!='pr-ready'
+            or scope!=identity(snapshot) or pr!=snapshot.get('pr') or pr!=delivery.get('pr')
+            or not pr.get('id') or type(pr.get('number')) is not int or pr['number']<1
+            or record.get('same_repository') is not True or snapshot.get('same_repository') is not True
+            or not all(scope.get(k)==run['workspace'].get(k) for k in ('remote','repo_id','remote_id'))
+            or scope['source_branch']!=run['workspace']['branch']
+            or scope['target_branch']!=delivery['authorization']['target_branch']
+            or delivery['authorization']!=record.get('authorization') or delivery['authorization'].get('pr') is not True
+            or snapshot.get('state')!='OPEN' or snapshot.get('draft') is not False
+            or snapshot.get('mergeable')!='MERGEABLE' or snapshot.get('checks_known') is not True
+            or snapshot.get('required_checks_missing')!=[] or not isinstance(snapshot.get('checks'),list)
+            or any(c.get('required') and c.get('status')!='success' for c in snapshot['checks'])
+            or unresolved_discussions(snapshot) or review.get('unresolved') or unresolved_findings(record,snapshot)
+            or any(review.get(k)!=scope[k] for k in ('head','base_oid','target_branch'))
+            or record.get('ci') not in ('not-configured','required-checks-passed')
+            or (record.get('inspection') if validation else review).get('key')!=review_key(snapshot)
+            or record.get('final_qualification') and not validation
+            or validation and (validation.get('phase')!='qualified'
+                               or validation.get('code_review')!=final_validation_candidate(record,snapshot))):
+        raise ReviewError('Refresh the original reviewed PR and checks')
+    if validation:
+        if source is None or source.root!=root or source.run_id!=run['id']:
+            raise ReviewError('Verify the reviewed validation checkout')
+        require_group_validation(source,record)
+    remote = ws.local_git_text(root,'remote','get-url','--',scope['remote'])
+    host, name = github_remote(remote)
+    if (hashlib.sha256(remote.encode()).hexdigest()!=scope['remote_id']
+            or pr['url'].lower()!=f"https://{host}/{name}/pull/{pr['number']}"
+            or not re.fullmatch(r'https://[\w.-]+/[\w.-]+/[\w.-]+/pull/[1-9][0-9]*',pr['url'],re.ASCII)):
+        raise ReviewError('Verify the canonical review link')
+    for key,branch in [('head','source_branch'),('base_oid','target_branch')]:
+        ref = 'refs/remotes/'+scope['remote']+'/'+scope[branch]
+        if ws.local_git_text(root,'rev-parse','--verify',ref+'^{commit}')!=scope[key]:
+            raise ReviewError('Refresh the current review pair')
+    if ws.local_git_text(root,'rev-parse','--verify','refs/heads/'+scope['source_branch']+'^{commit}')!=scope['head']:
+        raise ReviewError('Verify the reviewed source branch')
+    return dict(number=pr['number'],url=pr['url'],head=scope['head'],base=scope['base_oid'],
+                observed_at=observation['observed_at'],action='review')
+
 
 def merge_gate(record,snapshot,*,store=None):
     record=ready(record,snapshot,store=store)
@@ -3840,6 +3947,7 @@ class GitHub:
         if existing:
             if existing.get('merged_at'):
                 return existing
+            ws.guard_project(self.root,'PR update')
             result = self.gh('api', '--method', 'PATCH', endpoint + '/' + str(existing['number']),
                              '-f', 'title=' + title, '-f', 'body=' + body)
         else:
@@ -3847,6 +3955,7 @@ class GitHub:
             foreign = self.head_repository != self.repository
             label = owner + ':' + source if foreign else source
             extra = ('-f', 'head_repo=' + name) if foreign and owner == self.repository.split('/')[0] else ()
+            ws.guard_project(self.root,'PR creation')
             result = self.gh('api', '--method', 'POST', endpoint, '-f', 'head=' + label, *extra, '-f', 'base=' + target,
                              '-f', 'title=' + title, '-f', 'body=' + body, '-F', 'draft=' + str(draft).lower())
         if not self._matches(result, source, target) or (expected_head and result['head'].get('sha') != expected_head):
@@ -3860,11 +3969,12 @@ class GitHub:
         if matches:
             if matches[0]['body']!=body+'\n\n'+marker:raise ReviewError('Existing comment marker has different content; reconcile before a new operation')
             return matches[0]
+        ws.guard_project(self.root,'PR comment')
         return self.gh('api','--method','POST',endpoint,'-f','body='+body+'\n\n'+marker)
     def pull_view(self, number):
         repo = self.host + '/' + self.repository if self.host else self.repository
         return self.gh('pr','view',number,'--repo',repo,'--json',
-                       'id,number,url,state,headRefOid,headRefName,baseRefOid,baseRefName,mergeable,mergedAt,reviewDecision,mergeCommit,statusCheckRollup,changedFiles,isCrossRepository,headRepository,headRepositoryOwner')
+                       'id,number,url,state,headRefOid,headRefName,baseRefOid,baseRefName,mergeable,mergedAt,reviewDecision,mergeCommit,statusCheckRollup,changedFiles,isDraft,isCrossRepository,headRepository,headRepositoryOwner')
 
     def base_change_message(self, raw, context):
         observed, selected = raw.get('baseRefOid'), context['base_oid']
@@ -3979,7 +4089,8 @@ class GitHub:
             if expected_pr is not None and (not isinstance(name, str) or not isinstance(status, str)):
                 raise ReviewError('Provider check identity or status is unavailable')
             checks.append({'name':name,'status':'success' if status=='SUCCESS' else status.lower(),'required':name in required})
-        return {**context, **({'provider_merged_at': raw['mergedAt']} if raw['state'] == 'MERGED' and raw.get('mergedAt') else {}),
+        return {**context, **({'draft':raw['isDraft']} if type(raw.get('isDraft')) is bool else {}),
+                **({'provider_merged_at': raw['mergedAt']} if raw['state'] == 'MERGED' and raw.get('mergedAt') else {}),
                 'head':raw['headRefOid'],'base_oid':raw['baseRefOid'],'candidate_objects_required':True,'changed_files':[f['filename'] for f in files],'pr':{'id':raw['id'],'number':raw['number'],'url':raw['url']},'state':raw['state'],'merge_commit':(raw.get('mergeCommit') or {}).get('oid'),'mergeable':raw['mergeable'],'reviews':reviews,'comments':comments+inline,'threads':threads,'checks':checks,'checks_known':policy.get('checks_known') is True,'required_checks_missing':sorted(required-{c['name'] for c in checks}),'approvals_known':policy.get('approvals_known') is True,'approvals_required':policy.get('approvals_required',True),'approved':raw.get('reviewDecision')=='APPROVED','same_repository':raw.get('isCrossRepository') is False}
     def merge(self, number, head, method, *, reviewed, require_exact_pair=False):
         if not isinstance(reviewed, dict) or type(require_exact_pair) is not bool:
@@ -4018,6 +4129,7 @@ class GitHub:
     def _merge_expected_head(self,number,head,method):
         if method not in {'merge','squash','rebase'}:raise ReviewError('Repository-approved merge method required')
         try:
+            ws.guard_project(self.root,'merge')
             return self.gh('api','--method','PUT','repos/'+self.repository+'/pulls/'+str(number)+'/merge',
                            '-f','sha='+head,'-f','merge_method='+method)
         except ReviewError as error:
@@ -4232,7 +4344,36 @@ def verify_creation_repository(root, record, pull):
         raise ReviewError('PR creation requires the canonical provider PR URL and verified repository') from error
 
 
+def pause_comparison(row, observed, captured_at):
+    """Compare a scoped host observation without changing the publication or its gates."""
+    if row['number'] is None:
+        return dict(checkpoint=row['checkpoint'],actor='coordinator',next_action='Inspect publication preparation',
+                    release_condition='Verify separate publication authority',checks='unknown',changed=None)
+    fields = {'checkpoint','number','pr_id','head','base','target','state','checks','observed_at','reference'}
+    if (not isinstance(observed,dict) or set(observed)!=fields or observed['checkpoint']!=row['checkpoint']
+            or type(observed['number']) is not int or observed['number']!=row['number']
+            or not row.get('pr_id') or observed['pr_id']!=row['pr_id']
+            or not all(isinstance(observed[k],str) and observed[k].strip() for k in ('reference','target','observed_at'))
+            or observed['checks'] not in ('passed','pending','failed','unknown')
+            or observed['state'] not in ('OPEN','MERGED','CLOSED')
+            or not all(re.fullmatch(r'[0-9a-f]{40}(?:[0-9a-f]{24})?',str(observed[k])) for k in ('head','base'))):
+        raise ReviewError('Inspect the exact PR and checkpoint before project release')
+    when = datetime.fromisoformat(observed['observed_at'])
+    if (not when.tzinfo or when<datetime.fromisoformat(captured_at)
+            or not 0 <= (datetime.now(timezone.utc)-when).total_seconds() <= 300):
+        raise ReviewError('Refresh the PR observation for the current project pause')
+    changed = observed['state']!='OPEN' or any(row[k]!=observed[k] for k in ('head','base','target'))
+    return dict(observed,changed=changed,actor='coordinator',
+                next_action='Reconcile the changed PR' if changed else 'Review required checks and existing grants',
+                release_condition='Require current review, checks and separate delivery authorization')
+
+
 def publication_operation(root, record, snapshot, key, request, result=None):
+    existing = record.get('operations',{}).get(key)
+    if not existing or (result is None and existing.get('result') is None):
+        ws.guard_project(root,'publication operation')
+    elif result is not None and existing['request_digest']!=digest(request):
+        raise ReviewError('Publication operation key replay conflicts with the original request')
     if isinstance(request, dict) and request.get('operation') == 'merge':
         pair = record.get('operations', {}).get(key, {}).get('reviewed_pair')
         if pair and snapshot.get('state') == 'OPEN' and any(snapshot.get(k) != pair[k] for k in ('head', 'base_oid', 'target_branch')):
@@ -5445,6 +5586,12 @@ def dispatch(args):
                                 if required_method and request['method']!=required_method:
                                     raise ReviewError('Director managed delivery requires a merge commit with the reviewed source as second parent')
                                 record=merge_gate(record,snapshot,store=store)
+                            if payload.get('result') is None and store.state.exists():
+                                registry = store.load().get('run_registry') or {}
+                                owner = matching_publication_run(registry,canonical,root,record,relative,observe=store.owned)
+                                if owner:
+                                    effect = 'merge' if payload['request'].get('operation') == 'merge' else 'publish'
+                                    wf.guard_director_route(store,owner,effect,target=record['identity']['target_branch'])
                             result=publication_operation(canonical,record,snapshot,payload['key'],
                                                          payload['request'],payload.get('result'))
                             if fresh_merge:

@@ -2,6 +2,105 @@
 
 Director coordinates related Skill Tree areas from one Codex conversation. The parent workspace owns a project objective, exact cross-area assignments, assignment dependencies and a review record. Narrative owns canon, art owns approved references and models, Unity owns game implementation and tests, and an optional public area owns published material. The source maintenance area owns Skill Tree implementation tasks. Each area retains the applicable Skill Tree queue, authorizations, runtime bindings and acceptance rules.
 
+## Review the executor plan
+
+Use `project-route` for `skill-tree-full-cycle` with a registered `project_id`. Add an `executor_review` object for a read-only comparison. Supply the original fresh request in `executor_review.original_request`, an exact Ready selection via `task_ids`, or the existing `resume_run_id` inside the review for continuation. The comparison returns no launch command.
+
+Start with an empty proposal to inspect the scope digest. For a fresh or Ready route, supply `authority` with the exact `scope_sha256`, original `owner_instruction`, and separate `pr` and `merge` booleans. A direct exception also needs `direct_exception` with the same scope digest and explicit `owner_evidence`. Resume uses the current registered delivery grant. A direct resume requires separate `resume_exception` evidence bound to the current scope digest. Every authorization remains subject to Core admission, original owner intent and current provider gates.
+
+Compare the executor's structured `plan` with `expected`. A changed queue, checkpoint, target, rules digest, project, grant or plugin binding requires a fresh comparison. The expected steps identify the actor, skill and gate. The commit step follows the installed trailer policy. A missing review, removed required trailer or unauthorized merge produces `revise` and ordered corrections. A reporting-only `note` can produce an advisory warning. A warning never waives a blocking difference.
+
+Missing authority returns `owner-required`. An unresolved `interpretation` requires independent plan acceptance over the returned `decision_sha256`. Supply the verified `orchestration_id` from the same project. An approval flag cannot replace the decision receipt. A `go` verdict reports agreement only, without dispatching a task or authorizing publication.
+
+## Enforce the reviewed route
+
+Review the frozen assignment and the proposed `executor_plan` from `run-start` before dispatch. With a Full Cycle assignment, pass that exact object to `run-dispatch` in `executor_plan`. Supply the original reviewed `project-route` request, including `executor_review`, as `executor_request`. For a shared Ready launch, include `executor_request` alongside `director_ready` in the Core start options. Preserve the selected task IDs, owner instruction, PR and merge grants and target. Director repeats the comparison against the live registration. A changed proposal, missing review or unavailable permission stops execution.
+
+Status retains the accepted revision and any advisory warning. Use `reporting_note` for a reporting difference only. A route divergence requires review of the indicated field. Replay the original dispatch after a lost acknowledgement to recover the existing receipt. Core rechecks the branch, plugin bindings, owner rules and route before guarded effects. The normal check receipts, independent review and publication gates still apply. Audit can identify external activity after an effect. Only operations through a guarded entry point can be stopped in advance.
+
+After `run-pause`, inspect `run-status` for each remaining executor and the matching `resume_plan`. Review the current checkpoints, including launches awaiting confirmation. For `run-resume` pass the exact approved mapping of assignment IDs to reviewed proposals as `executor_plans` with the current run digest. A changed checkpoint requires a new review. A resumed executor keeps the original launch receipt. A queue-only assignment has no executor proposal. An explicit direct Core request remains separate.
+
+## Project pause boundaries
+
+A project pause belongs to one canonical repository and queue. A requested generation already prevents new launches, including linked worktrees. A held generation records the queue snapshot, run checkpoints, workers, resources, blockers and publication operations. A pending acknowledgement or unresolved effect means work may still be in flight. Inspect the original receipt before reporting a confirmed checkpoint.
+
+The project hold leaves named run pauses, installation coordination and owner decisions intact. Read-only inspection and confirmation of an original prepared effect remain available. Before every host push, PR change or merge, recheck the project hold through the original publication operation. Never repeat an unconfirmed provider effect. A local barrier cannot cancel a request already sent to a provider.
+
+Use the installed `skill-tree-director-run/scripts/director-entry.py` with the command, Director root and `--input request.json`. Inspect the registered whole project with `project-pause-status` and an exact `project_id`. Check the returned route, queue and next generation. The selected area needs status, preview and launch authority.
+
+1. For an explicit project stop, send the route fields, generation, reason, release_actor, release_condition and owner evidence to `project-pause`. Owner evidence contains kind `owner-message`, actor and an exact message reference. Retry an interrupted request with identical input.
+2. Use `project-pause-status` to report elapsed seconds, release authority, pending participants and outstanding effects. Obtain actual safe-stop evidence from each participant. Use `project-pause-ack` with project_id, generation, participant, checkpoint, actor and reference. Never infer acknowledgement from silence.
+3. For `project-resume-preview`, supply project_id, generation and observations keyed by publication ID. Use an empty object without open PRs. For each PR obtain a fresh authorized provider observation after capture, no more than five minutes old. Supply the publication checkpoint, number, pr_id, head, base, target, state, checks, observed_at in UTC and a reference. Use OPEN, CLOSED or MERGED for state and passed, pending, failed or unknown for checks. Report changes, independent work, each actor and the remaining conditions.
+4. Only after the named release actor confirms the plan and the release condition, send the same preview input to `project-resume` with expected_plan_sha256, owner evidence for the release and a condition_evidence reference. Reconcile again after drift. Replay the identical release after a lost response. Elapsed time stops at release. The receipt schedules no work and confers no review or merge permission.
+
+## Identify the person who can release a hold
+
+Inspect `blockers` in Director status, the assignment in `run-status` or the Core What's Next view. Check the queue and task scope, source digest, first observation, age in seconds, responsible party, eligible and excluded actors, release condition and next action. An unknown legacy hold needs investigation. A long wait never transfers responsibility to the owner.
+
+For a new blocked Core checkpoint, optional `wait_evidence` records a `responsibility` of `coordinator` or `external`, the `source_sha256` of the observed evidence and a short `release_condition`. To release the wait, restore the recorded `prior_phase`, clear the stop reason and pass `release_wait` with the exact `actor`, `wait_sha256` and `result_sha256`. A checkpoint classification describes a wait and grants no right to change a task, release a decision or merge.
+
+A bot request for human review can have a scoped exception. In `run-start` supply `bot_checks` keyed by assignment with the exact `project`, child `branch`, bot `request_sha256`, separate `coordinator` and `merger` identities and an explicit `owner` message reference. For `decide-open` use `key` equal to `bot-human-check` with the matching `bot_request_sha256`. Select only the approved project. Set `blocked_action` to `Check the recorded bot request` and use the exact ordered options `[{"id":"checked","label":"Bot request verified"},{"id":"pending","label":"Keep the check open"}]`. Keep the original owner recipient. The merge actor is excluded. Workspace restrictions can narrow the recipients.
+
+For `decide-answer`, provide the ordinary owner evidence or a `coordinator` object with the named actor and evidence reference. Include `check_evidence` with the exact `question_sha256`, `request_sha256` and `result_sha256` of the check. Keep the original child, question and attempt. Only `checked` releases the specific question. Decline with a null choice to keep the check open. Manual acceptance and merge permissions remain separate.
+
+## Read owner preferences
+
+The owner can place one optional UTF-8 JSON file named `.skill-tree-owner.json` in the shared folder containing `.skill-tree/.director`, or in the registered standalone Director root. A linked checkout uses the verified canonical workspace. Director never creates, rewrites or executes the file. The file must be regular, at most 32 KiB and free of links and duplicate keys.
+
+```json
+{
+  "schema": 1,
+  "style": "compact",
+  "exclude": ["bot"],
+  "prohibit": ["direct"],
+  "projects": {
+    "game": {
+      "eligible": ["owner", "coordinator"],
+      "branches": {
+        "develop": {"prohibit": ["merge"], "exclude": ["coordinator"]}
+      }
+    }
+  }
+}
+```
+
+Use `standard`, `compact` or `detailed` for style. Required labels and approvals always apply. Global, registered project and exact branch scopes accept `eligible`, `exclude` and `prohibit`. Use lowercase portable actor and project tokens. Prohibitions name intake, process, launch, adopt, install, commit, publish, schedule, answer, merge, direct, resume, release or pr. Child scopes intersect eligibility and accumulate exclusions and prohibitions. No preference supplies an actor, an approval or a grant. Resolve repository and host restrictions first.
+
+Status and project route previews return `owner_rules` with a relative source, SHA-256 digest when available, and facts for the selected scope. Parent question and recovery readers must use the same projection. An absent optional file preserves the existing gates. Malformed, contradictory, unavailable or changed inputs hold decisions that depend on the rules. Pass a previous digest as `owner_rules_sha256` to status to detect an edit or removal. Read again and review the current scope before applying refreshed restrictions.
+
+## Reconcile a project with Git and PR evidence
+
+Select exactly one whole project with status and audit access. Add the same optional `reconcile` block to status with `area_ids` or workspace audit with `project_ids`. The resulting `reconciliation` is separate from the documentation verdict. For example, the following status request explicitly authorizes one provider refresh.
+
+```json
+{
+  "area_ids": ["game"],
+  "reconcile": {
+    "repository": "example/game",
+    "target": "develop",
+    "since": "2026-12-24T00:00:00Z",
+    "until": "2026-12-30T00:00:00Z",
+    "provider_read": true,
+    "refresh": true,
+    "require_trailers": true
+  }
+}
+```
+
+The GitHub adapter reads the verified origin and checks the target around a maximum of five pages of 100 PRs. No request repeats on a timer. For offline comparison replace `refresh` with an authorized connector `snapshot`. Repeat the exact four scope fields and supply `complete`, `tip`, `observed_at` and `pulls`. Each pull carries a positive `number`, full `head`, `created_at`, `updated_at` and nullable `merged_at` and `merge` commit. The interval includes both ends. The snapshot must cover the end of the interval. Reconciliation compares the supplied observations and the local target, without inferring intermediate PR edits. Historical head or target changes need historical provider evidence.
+
+Coverage is limited to intervals under 93 days, 500 first-parent commits and 1,000 local publication records. Required task trailers apply to non-merge commits. A missing provider page, unavailable credentials, shallow history or a changed target leaves the verdict unknown. Inspect each discrepancy even when coverage is partial. An external commit does not prove a reviewed PR.
+
+Optional `routes` uses exact run IDs. Each entry supplies a `claim` and the corresponding Director digest `evidence_sha256`. Include the frozen plan `selector`, `plan_sha256`, `assignment_id`, `authority_ref`, `run_id`, ordered `task_ids`, `started_at`, `target`, private owner evidence `reference` and `decision` of `authorized`, `denied` or `exception`. The report identifies caller-supplied evidence separately from verified dispatch. The report confers no authority. A project handoff alone leaves origin unknown. No reconciliation changes refs, publications, assignments or queues.
+
+## Observe parent progress
+
+Workspace status includes `parents` for frozen assignments within the selected status and audit areas. Parent discovery precedes the twenty-row child limit. Use a row's `audit` object to inspect the parent timeline, including when no child was dispatched.
+
+Supply `activity` with `threshold_seconds` (default 1800) and optionally an aware ISO 8601 `now` for a reproducible observation. Use the same options for status and audit. A running parent reaching the threshold without observed progress shows `stalled`. Missing clocks or unverified child receipts leave coverage unknown. A heartbeat can show worker activity while useful progress remains overdue.
+
+A nonempty activity request also checks dispatch eligibility on demand. To compare observations, pass the previous row's `observation` under `activity.previous` keyed by Director run ID. The actionable signal requires matching observed eligibility over the threshold and evidence of inactive workers. A changed scope starts a new observation. Missing worker or eligibility data leaves idle time unconfirmed. Observations cannot authorize a dispatch, terminate a worker or prove what happened between samples.
+
 ## Ownership and identity
 
 Version 1 portable metadata has a stable Director ID, area IDs, objective IDs and assignment IDs. Each area records the area role, canonical queue identity, Git identity when applicable, repository-relative scope, declared capabilities, supported interface and allowed effects. A local binding resolves the area identity to current checkout or runtime paths. A moved path requires identity verification and an explicit rebind. An unavailable binding leaves the area visible with binding status and the last accepted evidence.
@@ -326,3 +425,19 @@ The Unity baseline preserves original Assets and metadata, Packages manifest and
 Existing [workspace](../common/references/run-workspaces.md), [workflow metadata](../common/references/workflow-metadata.md), [decision governance](../common/references/decision-governance.md), [validation](../common/references/validation-policy.md) and [installation profile](../common/references/installation-profile.md) contracts govern the relevant child effects. Checkpoint state and past success supply evidence for review and no new authority.
 
 Independently verified external delivery after a Core retarget records exact accepted tasks on the approved effective target without creating Director authority. The Director dispatch route retains the original workspace and assignment identity; a retargeted independent receipt cannot satisfy a different dispatched child. Existing ownership, archive, live target and worktree guards apply before removing a retained source. Exact independent completion scope and ordered external task receipts reject rollback of accepted coverage. Historical external proof remains separate from an ordinary provider-managed merge and from an active retarget reconciliation. Synthetic local Git regression coverage does not qualify a real Director child or mutate an external project.
+
+## Restore context after compaction
+
+Run the installed What’s Next helper with `python3 -I -B scripts/whats-next.py <checkout> --compact-context`. For an external registered checkout, add `--director-root <director>`. A shared workspace marker selects the Director menu. The menu requires a verified whole project and status access. A standalone checkout uses Core. The canonical queue fingerprint distinguishes projects without exposing paths.
+
+An open project pause comes first. The helper checks local ownership, queue snapshots, profile identity, reader digests and current branch restrictions. The response summarizes recorded responsibilities, restricted roles and release evidence. Named actors stay private. Inspect the original records before acting. A three-second worker deadline, oversized inputs, missing records or conflicting observations preserve every hold. The response fits 2048 bytes. Restored context grants no authority.
+
+## Install compact context hooks
+
+Preview an installation with `--dry-run` and inspect the context hook path, matcher, command and timeout. An explicit Claude Code installation uses `.claude/settings.local.json` on POSIX. Pass `--no-context-hooks` to remove the verified group and retain the opt-out. Pass `--context-hooks` on a later provider installation to enable the group again. Use provider selection with `--only`. Keep local settings private and out of version control. A dedicated Director installation manages settings at the outer workspace. A second owner of the same hook requires resolving the existing installation first.
+
+[Claude Code](https://code.claude.com/docs/en/hooks) and [Codex](https://developers.openai.com/codex/hooks/) receive advisory plain text for `SessionStart` with source `compact`. Codex integration requires explicit `--context-hooks`, a matching [Codex CLI 0.136.0 contract](https://github.com/openai/codex/blob/rust-v0.136.0/codex-rs/core/tests/suite/hooks.rs), a trusted project and manual review of the exact entry in `.codex/hooks.json` through `/hooks`. Review again after changes. The installer leaves trust decisions to the owner. [Gemini CLI](https://geminicli.com/docs/hooks/reference/) offers an advisory event before compression. Gemini CLI and other unqualified hosts remain inactive.
+
+The command checks the installed reader hashes before restoring local context. The worker has three seconds within a five-second host timeout. Keep every hold if a timeout, missing profile or route conflict prevents full coverage. Ordinary startup, resume, clear and unsupported events add no context. Fixture checks run the installed command with simulated input. Native execution and host trust remain unverified.
+
+Use `--verify` to check ownership, reader hashes and the exact hook group. Restore any edited group from verified settings before retrying. Reinstalling preserves unrelated settings and the recorded opt-out. Uninstall removes only the owned entry when the last provider destination is removed. Core uses the normal installation journal and guarded rollback. Director records the transition hashes in the workspace descriptor and reconciles the exact settings on retry.

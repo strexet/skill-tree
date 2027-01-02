@@ -68,15 +68,47 @@ class ReadyRoutingTests(unittest.TestCase):
             route(task_ids=[first])
         product['queue_id'] = fixture.external_queue
         view = route(task_ids=[third, second])
-        self.assertEqual(view['execution'], 'project-skill')
-        self.assertNotIn('director_assignment', view)
-        cycle = view['full_cycle']
+        self.assertEqual(view['execution'], 'director-assignment')
+        self.assertNotIn('start',view['full_cycle'])
+        assignment = view['director_assignment']
+        group = assignment['child']['ready_group']
+        self.assertEqual(group['ordered_roots'],[third,second])
+        self.assertEqual(group['required_dependency_ids'],[first])
+        self.assertEqual(view['full_cycle']['ready_scope'],group['ready_scope'])
+        self.assertEqual(view,route(task_ids=[third,second]))
+        self.assertEqual(F.snapshot(root / F.QUEUE, root / F.STATE), saved)
+        spec = dict(assignment,id='game-run',check='scope-check',authority_ref='fixture-owner',pins=[],
+                    depends_on=[],expected_result='Complete the reviewed group.',stop_rules=['Stop on changed inputs.'])
+        frozen = fixture.freeze(None,assignments=[spec])
+        fixture.director('run-start',dict(frozen,director_run_id=F.identity('DR'),assignment_ids=['game-run'],
+                         authority={'game-run':['launch']},approved_defaults=[],
+                         owner=dict(actor='owner',kind='owner-message',reference='group-start')),error='group')
+        self.assertEqual(F.snapshot(root / F.QUEUE, root / F.STATE), saved)
+        cycle = route(task_ids=[third,second],route='direct')['full_cycle']
         self.assertEqual(cycle['mode'], 'all')
         self.assertEqual(set(cycle['task_ids']), {third, second})
         self.assertEqual(cycle['required_dependency_ids'], [first])
         self.assertEqual(cycle['target_branch'], 'develop')
         self.assertNotIn('delivery_authorization', cycle['start'])
         self.assertEqual(F.snapshot(root / F.QUEUE, root / F.STATE), saved)
+        def review(data):
+            return route(task_ids=[third, second], executor_review=data)['executor_review']
+        origin = route(executor_review={'original_request': 'Add a page'})['executor_review']
+        other = route(executor_review={'original_request': 'Delete a page'})['executor_review']
+        self.assertNotEqual(origin['scope_sha256'], other['scope_sha256'])
+        draft = review({})
+        self.assertEqual(draft['verdict'], 'owner-required')
+        grant_input = dict(scope_sha256=draft['scope_sha256'], owner_instruction='Review and open the selected PR',
+                           pr=True, merge=False)
+        plan = review({'authority': grant_input})['expected']
+        evidence = dict(authority=grant_input, plan=plan)
+        self.assertEqual(review(evidence)['verdict'], 'go')
+        self.assertEqual(review(dict(evidence, note='different report order'))['verdict'], 'warning')
+        self.assertEqual(review(dict(evidence, interpretation='Ambiguous handoff'))['verdict'], 'independent-required')
+        changed = route(task_ids=[third], executor_review=evidence)['executor_review']
+        self.assertEqual(changed['verdict'], 'owner-required')
+        direct = route(task_ids=[third], route='direct', executor_review=evidence)['executor_review']
+        self.assertNotEqual(direct['verdict'], 'go')
         entry = Path(view['child_skill']).parent / 'scripts/workflow-state.py'
         options = ['--standalone', '--mode', cycle['mode']]
         fixture.invoke(entry, root, 'start', cycle['start'], options, 'original owner grant')
@@ -86,6 +118,11 @@ class ReadyRoutingTests(unittest.TestCase):
         self.assertEqual(run['snapshot'], cycle['task_ids'])
         self.assertEqual(set(fixture.core(root, 'runs')['runs']), {run['id']})
         self.assertEqual(fixture.git(remote, 'for-each-ref', '--format=%(refname)').strip(), 'refs/heads/develop')
+        resumed = route(executor_review={'resume_run_id': run['id']})['executor_review']
+        self.assertNotEqual(resumed['scope_sha256'], draft['scope_sha256'])
+        self.assertNotIn('merge', [step['action'] for step in resumed['expected']['steps']])
+        replay = route(executor_review={'resume_run_id': run['id'], 'plan': plan})['executor_review']
+        self.assertNotEqual(replay['verdict'], 'go')
 
 
 if __name__ == '__main__':

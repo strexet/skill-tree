@@ -26,6 +26,7 @@ RUN.D = DIRECTOR
 RUN.QUESTIONS = QUESTIONS
 QUESTIONS.wf = DIRECTOR.WF
 WF = DIRECTOR.WF
+WS = WF.workspaces
 DISPATCH = WF.director_dispatch_helper()
 FIXTURE = load('director_dispatch_fixture', Path(__file__).with_name('test-director-dispatch-receipts.py'))
 
@@ -151,6 +152,202 @@ class RunDecisionTests(unittest.TestCase):
         self.assertNotIn(self.task_id,self.child().load()['run_registry']['claims'])
         self.assertEqual(WF.select(WF.parse(self.child().text()),self.task_id)['id'],self.task_id)
 
+    def project_pause(self):
+        return dict(project_id='art', queue_id=self.fixture.queue, repo_id=WS.repo_id(self.fixture.root),
+                    generation=1, owner=self.launch['owner'], reason='Switch to urgent work',
+                    release_actor='petr', release_condition='Confirm next steps')
+
+    def test_project_pause_is_durable_scoped_and_preserves_receipts(self):
+        self.start_child()
+        other,_ = self.fixture.fixture('other-project')
+        request = self.project_pause()
+        before = self.child_checkpoint()
+        with patch.object(WF.Store,'commit',side_effect=ValueError('interrupted')):
+            with self.assertRaisesRegex(ValueError,'interrupted'):
+                RUN.pause_project(self.child(),request)
+        with self.assertRaisesRegex(ValueError,'project pause'):
+            WS.guard_project(self.worktree,'commit')
+        pause = RUN.pause_project(self.child(),request)
+        self.assertEqual(pause,RUN.pause_project(self.child(),request))
+        self.assertIn(self.child_run,pause['snapshot']['runs'])
+        self.assertIn(self.child_run,pause['pending'])
+        self.assertEqual(self.child_checkpoint(),before)
+        self.assertEqual(self.fixture.observe('start')['receipt']['receipt_sha256'],self.start_receipt)
+        with self.assertRaisesRegex(ValueError,'project pause'):
+            WF.begin_task(WF.Store(self.worktree,self.child_run),dict(task_id=self.task_id))
+        with self.assertRaisesRegex(ValueError,'project pause'):
+            WS.create_task_commit(self.worktree,{}, {}, self.task_id, 'Held commit')
+        with self.assertRaises(ValueError):
+            RUN.pause_project(self.child(),dict(request,release_actor='unknown'))
+        self.assertIsNone(WS.guard_project(other,'launch'))
+        self.assertIsNone(WS.update_request(self.fixture.root))
+        self.assertEqual(WS.project_pause(self.worktree),pause)
+        ack = dict(generation=1,participant=self.child_run,checkpoint=pause['pending'][self.child_run],
+                   actor='executor',reference='worker-handoff')
+        with self.assertRaises(ValueError):
+            RUN.acknowledge_pause(self.child(),dict(ack,checkpoint='0'*64))
+        receipt = RUN.acknowledge_pause(self.child(),ack)
+        self.assertEqual(receipt,RUN.acknowledge_pause(self.child(),ack))
+        latest = WS.project_pause(self.worktree)
+        self.assertEqual(latest['snapshot'],pause['snapshot'])
+        self.assertEqual(RUN.pause_status(latest,latest['snapshot'])['status'],'checkpointed')
+        changed = deepcopy(latest['snapshot'])
+        changed['in_flight']['push'] = 'provider-acknowledgement'
+        self.assertEqual(RUN.pause_status(latest,changed)['status'],'pending')
+
+    def test_pause_keeps_each_run_and_observes_terminal_publication(self):
+        self.start_child()
+        def direct(request):
+            return {k:v for k,v in request.items() if k!='director_dispatch'}
+        pending = WF.intake(self.child(),dict(direct(self.fixture.pending()),title='Review the second path'))
+        proposal = direct(self.fixture.process_request(pending['id']))
+        proposal['tasks'][0]['title'] = 'Check another path'
+        other = WF.process(self.child(),proposal)['created_ids'][0]
+        second = WF.start(self.child(),'next',other,None,direct(self.fixture.start_request('second')))
+        pid = 'f'*32
+        path = self.fixture.root/'.skill-tree/history/publications'/('pub-'+pid+'.json')
+        path.parent.mkdir(parents=True,exist_ok=True)
+        record = dict(publication_id=pid,identity=dict(head='a'*40),status='pr-ready',
+                      operations=dict(merge=dict(state='prepared',request_digest='c'*64)))
+        path.write_text(WF.dump(record))
+        pause = RUN.pause_project(self.child(),self.project_pause())
+        self.assertEqual(set(pause['snapshot']['runs']),{second['id'],self.child_run})
+        self.assertIn(pid+'/merge',pause['snapshot']['in_flight'])
+        self.assertEqual(RUN.pause_status(pause,pause['snapshot'])['status'],'pending')
+        record.update(status='merged',merge_commit='d'*40)
+        record['operations']['merge'].update(state='confirmed',result={'oid':'d'*40})
+        record['final_validation'] = dict(attempts=dict(verify=dict(status='prepared')))
+        path.write_text(WF.dump(record))
+        busy = RUN.project_checkpoint(self.child())
+        self.assertIn(pid+'/verify',busy['in_flight'])
+        self.assertNotIn(pid,busy['terminal'])
+        record['final_validation']['attempts']['verify']['status'] = 'passed'
+        path.write_text(WF.dump(record))
+        status = RUN.pause_status(pause,RUN.project_checkpoint(self.child()))
+        self.assertIn(pid,status['terminal'])
+        self.assertEqual(set(status['pending']),{second['id'],self.child_run})
+        with self.assertRaisesRegex(ValueError,'project pause'):
+            WF.advance(WF.Store(self.fixture.base/'second',second['id']))
+        with self.assertRaisesRegex(ValueError,'project pause'):
+            WF.hook_action(self.child(),'hook-start',{})
+
+    def test_pause_retains_worker_cleanup_after_controller_retirement(self):
+        self.start_child()
+        path = self.fixture.root/'.skill-tree/history/worker-handoffs'/(self.child_run.lower()+'.json')
+        path.parent.mkdir(parents=True,exist_ok=True)
+        receipt = dict(run_id=self.child_run,slots=dict(primary=[dict(worker_id='worker')]))
+        path.write_text(WF.dump(receipt))
+        pause = RUN.pause_project(self.child(),self.project_pause())
+        key = self.child_run.lower()+'/primary'
+        self.assertIn(key,pause['pending'])
+        receipt['slots']['primary'][0]['cleanup'] = {'reference':'completed'}
+        path.write_text(WF.dump(receipt))
+        store = self.child()
+        state = store.load()
+        del state['run_registry']['runs'][self.child_run]
+        with patch.object(store,'load',return_value=state):
+            status = RUN.pause_status(pause,RUN.project_checkpoint(store))
+        self.assertIn(key,status['terminal'])
+        self.assertNotIn(key,status['pending'])
+
+    def test_project_resume_preserves_holds_and_rechecks_publication(self):
+        self.start_child()
+        self.ask()
+        def direct(request):
+            return {k:v for k,v in request.items() if k!='director_dispatch'}
+        pending = WF.intake(self.child(),dict(direct(self.fixture.pending()),title='Review the second path'))
+        proposal = direct(self.fixture.process_request(pending['id']))
+        proposal['tasks'][0]['title'] = 'Check another path'
+        other = WF.process(self.child(),proposal)['created_ids'][0]
+        second = WF.start(self.child(),'next',other,None,direct(self.fixture.start_request('second')))
+        WF.checkpoint(WF.Store(self.fixture.base/'second',second['id']),dict(phase='blocked',stop_reason='Separate pause'))
+        pid = 'f'*32
+        path = self.fixture.root/'.skill-tree/history/publications'/('pub-'+pid+'.json')
+        path.parent.mkdir(parents=True,exist_ok=True)
+        publication = dict(publication_id=pid,identity=dict(head='a'*40,base_oid='b'*40,target_branch='develop'),
+                           pr=dict(number=43,id='PR_sample'),status='pr-ready',operations={})
+        path.write_text(WF.dump(publication))
+        pause = self.project_pause()
+        route = {key:pause[key] for key in ('project_id','repo_id','queue_id')}
+        def call(command,request):
+            with patch.object(self.registry,'pause_scope',return_value=(self.child(),route)):
+                return RUN.run(self.registry,None,command,request)
+        original = self.child().state.read_bytes()
+        record = call('project-pause',pause)
+        scope = dict(project_id='art',generation=1)
+        request = dict(scope,observations={})
+        with self.assertRaises(ValueError):
+            call('project-resume-preview',request)
+        for key,checkpoint in record['pending'].items():
+            call('project-pause-ack',dict(scope,participant=key,checkpoint=checkpoint,
+                                          actor='executor',reference='stopped'))
+        with self.assertRaises(ValueError):
+            call('project-resume-preview',request)
+        observed = dict(checkpoint=record['pending'][pid],number=43,pr_id='PR_sample',head='c'*40,base='d'*40,
+                        target='develop',state='OPEN',checks='pending',observed_at=WF.now(),reference='provider-read')
+        request['observations'][pid] = observed
+        preview = call('project-resume-preview',request)
+        self.assertIn(pid,preview['publications'])
+        self.assertTrue(preview['publications'][pid]['changed'])
+        self.assertEqual(preview['publications'][pid]['checks'],'pending')
+        self.assertEqual(preview['steps'][self.child_run]['actor'],'owner')
+        self.assertTrue(preview['steps'][second['id']]['held'])
+        self.assertIn('independent_ids',preview)
+        release = dict(request,owner=dict(pause['owner'],reference='resume-authority'),
+                       condition_evidence='plan-reviewed',expected_plan_sha256=preview['plan_sha256'])
+        for change in (dict(generation=2),dict(owner=dict(release['owner'],actor='worker')),
+                       dict(observations={pid:dict(observed,head='e'*40)}),dict(expected_plan_sha256='0'*64)):
+            with self.assertRaises(ValueError):
+                call('project-resume',dict(release,**change))
+            self.assertEqual(WS.project_pause(self.worktree)['phase'],'held')
+        rules = self.fixture.parent/DIRECTOR.OWNER_RULES
+        for limit in (dict(prohibit=['release']),dict(exclude=['petr']),dict(exclude=['owner'])):
+            rules.write_text(WF.dump(dict(schema=1,projects=dict(art=limit))))
+            with self.assertRaises(ValueError):
+                call('project-resume',release)
+        rules.write_text(WF.dump(dict(schema=1,eligible=['owner','coordinator'])))
+        with self.assertRaises(ValueError):
+            call('project-resume',release)
+        release.update(expected_plan_sha256=call('project-resume-preview',request)['plan_sha256'])
+        view = self.run.status({'director_run_id':self.parent_id})
+        self.run.lifecycle('run-pause',dict(director_run_id=self.parent_id,expected_run_sha256=view['run_sha256']))
+        with self.assertRaises(ValueError):
+            call('project-resume',release)
+        updated = call('project-resume-preview',request)
+        self.assertEqual(updated['steps'][self.child_run]['parent_phase'],'paused')
+        release.update(expected_plan_sha256=updated['plan_sha256'])
+        result = call('project-resume',release)
+        self.assertEqual(call('project-resume',release),result)
+        self.assertIsNone(WS.project_pause(self.worktree))
+        self.assertEqual(self.child().state.read_bytes(),original)
+        self.assertEqual(path.read_text(),WF.dump(publication))
+        call('project-pause',dict(pause,generation=2))
+        with self.assertRaises(ValueError):
+            call('project-resume',release)
+
+    def test_initial_answer_prohibition_blocks_owner_question(self):
+        rules = self.fixture.parent/DIRECTOR.OWNER_RULES
+        rules.write_text(WF.dump(dict(schema=1,projects=dict(art=dict(prohibit=['answer'])))))
+        self.start_child()
+        with self.assertRaisesRegex(ValueError,'answer eligibility'):
+            self.ask()
+
+    def test_owner_rules_preserve_ordinary_question_hold(self):
+        self.start_child()
+        q = self.ask()['question']
+        before = self.child_checkpoint()
+        rules = self.fixture.parent/DIRECTOR.OWNER_RULES
+        branch = before['workspace']['branch']
+        for limit in (dict(prohibit=['answer']),dict(exclude=['owner']),dict(exclude=['petr']),
+                      dict(branches={branch:dict(prohibit=['answer'])}),dict(invalid=True)):
+            rules.write_text(WF.dump(dict(schema=1,projects=dict(art=limit))))
+            self.assertEqual(self.questions()['questions'][0]['state'],'unavailable')
+            with self.assertRaises(ValueError):
+                self.run.answer(self.response(q))
+            self.assertEqual(self.child_checkpoint(),before)
+        rules.unlink()
+        self.assertEqual(self.run.answer(self.response(q))['status'],'delivered')
+
     def test_owner_releases_child(self):
         self.check_release(False)
 
@@ -182,6 +379,71 @@ class RunDecisionTests(unittest.TestCase):
         self.assertEqual(resumed['phase'], started['phase'])
         self.assertIsNone(resumed['stop_reason'])
         self.assertEqual(dirty.read_bytes(), b'Keep partial work.')
+
+    def bot_question(self):
+        grant = dict(project='art', branch=self.fixture.start_request()['branch'], coordinator='supervisor',
+                     merger='publisher', request_sha256='e'*64,
+                     owner=dict(self.launch['owner'],reference='bot-exception'))
+        self.launch['bot_checks'] = {'lantern':grant}
+        self.start_child()
+        with self.assertRaisesRegex(ValueError,'another decision'):
+            self.ask(key='bot-human-check',bot_request_sha256=grant['request_sha256'])
+        return self.ask(key='bot-human-check', bot_request_sha256=grant['request_sha256'],
+                        blocked_action='Check the recorded bot request',recommendation='checked',
+                        options=[dict(id='checked',label='Bot request verified'),
+                                 dict(id='pending',label='Keep the check open')])['question']
+
+    def test_bot_check_requires_the_exact_non_merging_actor_and_evidence(self):
+        question = self.bot_question()
+        proof = dict(request_sha256='e'*64, result_sha256='f'*64, question_sha256=question['question_sha256'])
+        response = self.response(question, check_evidence=proof,choice='checked')
+        response.pop('owner')
+        response['coordinator'] = dict(actor='supervisor', reference='proof')
+        before = self.child_checkpoint()
+        blocker = WF.run_blocker(before)
+        self.assertEqual(blocker['eligible'], ['supervisor','petr'])
+        self.assertEqual(blocker['excluded'], ['publisher'])
+        for bad in (dict(response,coordinator=dict(actor='publisher',reference='proof')),
+                    dict(response,check_evidence={}), dict(response,check_evidence=dict(proof,request_sha256='1'*64))):
+            with self.assertRaises(ValueError):
+                self.run.answer(bad)
+            self.assertEqual(self.child_checkpoint(), before)
+        answer = self.run.answer(response)
+        self.assertEqual(answer['delivery']['answer']['origin'], 'coordinator')
+        self.assertEqual(self.run.answer(response)['delivery'], answer['delivery'])
+        self.assertIsNone(WF.run_blocker(self.child_checkpoint()))
+        other = self.ask()['question']
+        self.assertEqual(WF.run_blocker(self.child_checkpoint())['eligible'], ['petr'])
+        forged = self.response(other, coordinator=response['coordinator'], check_evidence=proof)
+        forged.pop('owner')
+        with self.assertRaises(ValueError):
+            self.run.answer(forged)
+        self.assertEqual(self.run.answer(self.response(other))['status'], 'delivered')
+
+    def test_bot_release_rechecks_named_exclusion_after_interruption(self):
+        question = self.bot_question()
+        proof = dict(request_sha256='e'*64,result_sha256='f'*64,question_sha256=question['question_sha256'])
+        response = self.response(question,check_evidence=proof,choice='checked')
+        response.pop('owner')
+        response['coordinator'] = dict(actor='supervisor',reference='proof')
+        with patch.object(self.run,'_question_handoff',side_effect=ValueError('interrupted')):
+            with self.assertRaisesRegex(ValueError,'interrupted'):
+                self.run.answer(response)
+        before = self.child_checkpoint()
+        with patch.object(DIRECTOR,'owner_rules',return_value=dict(status='current',selected=['art'],projects={},
+                defaults=dict(exclude=['supervisor'],prohibit=[]))):
+            with self.assertRaisesRegex(ValueError,'eligibility'):
+                self.run.answer(response)
+        self.assertEqual(self.child_checkpoint(),before)
+        self.assertEqual(self.run.answer(response)['status'],'delivered')
+
+    def test_owner_can_provide_the_matching_bot_check(self):
+        question = self.bot_question()
+        proof = dict(request_sha256='e'*64, result_sha256='f'*64, question_sha256=question['question_sha256'])
+        with self.assertRaises(ValueError):
+            self.run.answer(self.response(question))
+        reply = self.run.answer(self.response(question,check_evidence=proof,choice='checked'))
+        self.assertEqual(reply['delivery']['answer']['origin'], 'owner')
 
     def test_wrong_actor_attempt_and_child_run_leave_checkpoint_and_owner_wait(self):
         self.start_child()
@@ -276,6 +538,86 @@ module.handle(store, 'director-question-check', json.loads(Path(request).read_te
             self.run.answer(self.response(question))
         self.assertTrue(self.child_checkpoint()['director_question_hold'])
 
+    def test_no_launch_without_reviewed_steps_even_with_a_warning(self):
+        view = self.start_parent()
+        args = {k:v for k,v in self.fixture.start_request().items() if k != 'director_dispatch'}
+        launch = dict(director_run_id=self.parent_id,expected_run_sha256=view['run_sha256'],
+                      assignment_id='lantern', operation='start', request=args, reporting_note='Short report')
+        plan = view['assignments']['lantern']['executor_plan']
+        bad = deepcopy(plan)
+        bad['steps'] = [step for step in bad['steps'] if step['action'] != 'review']
+        with self.assertRaisesRegex(ValueError, 'reviewed executor plan'):
+            self.run.dispatch(dict(launch, executor_plan=bad))
+        self.assertEqual(self.fixture.observe('start')['status'], 'absent')
+        result = self.run.dispatch(dict(launch, executor_plan=plan))['result']
+        self.assertEqual(self.run.dispatch(dict(launch, executor_plan=plan))['status'], 'replayed')
+        row = self.run.status({'director_run_id':self.parent_id})['assignments']['lantern']
+        self.assertEqual(row['route_warning']['code'], 'reporting-difference')
+        self.assertEqual(row['accepted_revision'], result['director_route']['revision'])
+        with self.assertRaisesRegex(ValueError, 'step'):
+            DISPATCH.guard_route(self.child(), result, 'merge')
+        with self.assertRaisesRegex(ValueError, 'branch'):
+            DISPATCH.guard_route(self.child(), dict(result,workspace=dict(result['workspace'],branch='other')), 'commit')
+
+    def test_fresh_resume_reuses_prepared_intent_before_child_receipt(self):
+        parent = self.start_parent()
+        args = {k:v for k,v in self.fixture.start_request().items() if k != 'director_dispatch'}
+        launch = dict(director_run_id=self.parent_id, expected_run_sha256=parent['run_sha256'],
+                      assignment_id='lantern', operation='start', request=args)
+        key = dict(director_run_id=self.parent_id)
+        with patch.object(WF,'start',side_effect=ValueError('interrupted')):
+            with self.assertRaisesRegex(ValueError,'interrupted'):
+                self.run.dispatch(launch)
+        view = self.run.status(key)
+        paused = self.run.lifecycle('run-pause',dict(key,expected_run_sha256=view['run_sha256']))
+        with self.assertRaisesRegex(ValueError,'fresh executor'):
+            self.run.lifecycle('run-resume',dict(key,expected_run_sha256=paused['run_sha256']))
+        self.run.lifecycle('run-resume',dict(key,expected_run_sha256=paused['run_sha256'],
+            executor_plans={'lantern':paused['assignments']['lantern']['resume_plan']}))
+        result = self.run.dispatch(launch)['result']
+        self.assertEqual(self.run.dispatch(launch)['result']['id'], result['id'])
+        row = self.run.status(key)['assignments']['lantern']
+        receipt = self.fixture.observe('start')['receipt']
+        self.assertNotEqual(row['original_revision'], row['accepted_revision'])
+        self.assertEqual(receipt['route_revision'], row['accepted_revision'])
+        self.assertEqual(result['director_effect_revision'], row['accepted_revision'])
+        self.assertEqual(result['director_route']['revision'], row['original_revision'])
+        DISPATCH.guard_route(self.child(), result, 'implement')
+
+    def test_resume_binds_executor_to_paused_checkpoint_and_original_receipt(self):
+        started = self.start_child()
+        key = {'director_run_id': self.parent_id}
+        view = self.run.status(key)
+        paused = self.run.lifecycle('run-pause', {**key, 'expected_run_sha256': view['run_sha256']})
+        guard = {**key, 'expected_run_sha256': paused['run_sha256']}
+        with self.assertRaisesRegex(ValueError, 'fresh executor'):
+            self.run.lifecycle('run-resume', guard)
+        with self.assertRaisesRegex(ValueError, 'fresh executor'):
+            self.run.lifecycle('run-resume', {**guard, 'executor_plans': {'lantern': view['assignments']['lantern']['executor_plan']}})
+        with self.assertRaisesRegex(ValueError, 'paused'):
+            DISPATCH.guard_route(self.child(), self.child_checkpoint(), 'implement')
+        updated = paused['assignments']['lantern']['resume_plan']
+        bad = deepcopy(updated)
+        bad['steps'][1]['actor'] = 'coordinator'
+        with self.assertRaisesRegex(ValueError, 'fresh executor'):
+            self.run.lifecycle('run-resume', {**guard, 'executor_plans': {'lantern':bad}})
+        resumed = self.run.lifecycle('run-resume', {**guard, 'executor_plans': {'lantern':updated}})
+        self.assertEqual(resumed['assignments']['lantern']['executor_plan'], updated)
+        DISPATCH.guard_route(self.child(), self.child_checkpoint(), 'implement')
+        self.assertEqual(self.start_receipt, self.fixture.observe('start')['receipt']['receipt_sha256'])
+        self.assertEqual(started['id'], self.child_checkpoint()['id'])
+
+    def test_plugin_change_reports_first_route_divergence(self):
+        self.start_child()
+        path = self.fixture.root / '.skill-tree/installation/profile.json'
+        path.parent.mkdir(exist_ok=True)
+        path.write_text('{"plugins":{"definitions":[{"operation":"skill-tree-work-through-next","plugin_id":"extra"}]}}')
+        with self.assertRaisesRegex(ValueError, 'plugin'):
+            DISPATCH.guard_route(self.child(), self.child_checkpoint(), 'implement')
+        status = self.run.status({'director_run_id':self.parent_id})['assignments']['lantern']
+        self.assertEqual(status['route_divergence']['field'], 'plugins')
+        self.assertTrue(status['route_divergence']['correction'])
+
     def test_parent_pause_and_cancel_preserve_child_and_reject_late_answer(self):
         self.start_child()
         question = self.ask()['question']
@@ -285,7 +627,8 @@ module.handle(store, 'director-question-check', json.loads(Path(request).read_te
         paused = self.run.lifecycle('run-pause', guard)
         self.assertEqual(paused['phase'], 'paused')
         self.assertEqual(self.child_checkpoint(), before)
-        resumed = self.run.lifecycle('run-resume', {**guard, 'expected_run_sha256': paused['run_sha256']})
+        resumed = self.run.lifecycle('run-resume', {**guard, 'expected_run_sha256': paused['run_sha256'],
+            'executor_plans': {'lantern': paused['assignments']['lantern']['resume_plan']}})
         self.assertEqual(resumed['phase'], 'running')
         self.run.lifecycle('run-cancel', {**guard, 'expected_run_sha256': resumed['run_sha256']})
         with self.assertRaisesRegex(ValueError, 'running'):
@@ -294,6 +637,57 @@ module.handle(store, 'director-question-check', json.loads(Path(request).read_te
         self.assertEqual([(event['event'], event['phase']) for event in self.timeline() if event['event'].startswith('run-')],
                          [('run-started', 'running'), ('run-paused', 'paused'), ('run-resumed', 'running'),
                           ('run-cancelled', 'cancelled')])
+
+    def questions(self, **payload):
+        area = dict(self.plan['assignments'][0]['area'],allowed_effects=['status'])
+        registry = dict(director_id='pilot',areas=dict(art=area))
+        with patch.object(self.registry,'_load',return_value=(registry,None,{})):
+            return self.run.questions(payload)
+
+    def test_questions_preserve_paused_holds(self):
+        self.start_child()
+        q = self.ask()
+        self.run.lifecycle('run-pause',dict(director_run_id=self.parent_id,expected_run_sha256=q['run_sha256']))
+        checkpoint = self.child_checkpoint()
+        report = self.questions()
+        self.assertEqual(report['questions'][0]['state'],'paused')
+        self.assertEqual(report['owner_count'],0)
+        self.assertEqual(checkpoint,self.child_checkpoint())
+
+    def test_questions_proposal_is_not_a_release_and_reads_do_not_write(self):
+        self.start_child()
+        q = self.ask(issue='Choose the grip',sources=['art-reference'],
+                     costs={'hand':'one day'})['question']
+        before = self.child_checkpoint()
+        opened = self.questions()['questions'][0]
+        self.assertEqual(opened['state'],'open')
+        self.assertEqual(opened['options'][1]['cost'],'unknown')
+        self.assertEqual(opened['eligible'],['petr'])
+        request = self.response(q,disposition='propose')
+        del request['owner']
+        request['coordinator'] = dict(actor='pilot',reference='estimate')
+        with self.assertRaises(ValueError):
+            self.run.answer(dict(request,coordinator=dict(actor='another',reference='estimate')))
+        proposal = self.run.answer(request)
+        self.assertEqual(proposal,self.run.answer(request))
+        self.assertEqual(before,self.child_checkpoint())
+        with self.assertRaises(ValueError):
+            self.run.answer(dict(request,choice='belt'))
+        path = self.registry.root/RUN.run_path(self.parent_id)
+        original = (path.read_bytes(),self.child().state.read_bytes())
+        payload = dict(director_run_id=self.parent_id)
+        details = self.questions(**payload)
+        self.assertEqual(details,self.questions(**payload))
+        self.assertEqual(original,(path.read_bytes(),self.child().state.read_bytes()))
+        self.assertEqual(details['owner_count'],1)
+        self.assertEqual(details['questions'][0]['state'],'pending-confirmation')
+        self.assertEqual(details['questions'][0]['proposal']['choice'],'hand')
+        self.assertIsNotNone(self.child_checkpoint()['stop_reason'])
+        self.run.answer(self.response(q,choice='belt'))
+        answer = self.questions()
+        self.assertEqual(answer['owner_count'],0)
+        self.assertEqual(answer['questions'],[])
+        self.assertEqual(answer['resolved'],{'owner':1})
 
     def test_approved_default_uses_exact_fact_and_no_owner_question(self):
         pin = {'area_id': 'art', 'record_id': 'approved-grip', 'revision': 'r1',
@@ -308,6 +702,8 @@ module.handle(store, 'director-question-check', json.loads(Path(request).read_te
         response = self.ask()
         self.assertEqual(response['status'], 'delivered')
         self.assertEqual(response['delivery']['answer']['origin'], 'approved-default')
+        self.assertEqual(self.questions()['resolved'],{'approved-default':1})
+        self.assertEqual(self.questions()['owner_count'],0)
         self.assertEqual(response['delivery']['child_run_id'], self.child_run)
         self.assertIsNone(self.child_checkpoint()['stop_reason'])
 
@@ -318,6 +714,8 @@ module.handle(store, 'director-question-check', json.loads(Path(request).read_te
         with patch.object(RUN, 'datetime') as clock:
             clock.now.return_value = datetime(2100, 1, 1, tzinfo=timezone.utc)
             clock.fromisoformat.side_effect = datetime.fromisoformat
+            self.assertEqual(self.questions()['questions'][0]['state'],'expired')
+            self.assertEqual(self.questions()['owner_count'],0)
             with self.assertRaisesRegex(ValueError, 'expired'):
                 self.run.answer(self.response(question))
         self.assertEqual(self.child_checkpoint(), real_checkpoint)
@@ -336,6 +734,9 @@ module.handle(store, 'director-question-check', json.loads(Path(request).read_te
             with self.assertRaisesRegex(ConnectionError, 'Lost reply'):
                 self.run.answer(response)
         child_before_replay = self.child_checkpoint()
+        observed = self.questions()
+        self.assertEqual(observed['owner_count'],0)
+        self.assertEqual(observed['questions'][0]['state'],'awaiting-acknowledgement')
         result = self.run.answer(response)
         self.assertEqual(result['delivery']['child_run_id'], self.child_run)
         self.assertEqual(child_before_replay, self.child_checkpoint())

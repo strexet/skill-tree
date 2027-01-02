@@ -3,6 +3,7 @@ const fs=require('node:fs'),path=require('node:path');
 const {createHash,randomUUID}=require('node:crypto');
 const c=require('./composer.js');
 const development=require('./development-policies.js');
+const contexts=require('./director-routing-bridge.js');
 const BEGIN='<!-- BEGIN skill-tree-skills -->',END='<!-- END skill-tree-skills -->';
 const INSTALL='.skill-tree/installation',PROFILE=INSTALL+'/profile.json';
 const PLUGIN_REGISTRY=INSTALL+'/plugins.json',PLUGIN_PACKAGES=INSTALL+'/plugin-packages';
@@ -73,7 +74,20 @@ function receipt(root,required=false,allowForeign=false){
   '. If this standalone checkout is a relocated copy of that installation, run node .skill-tree/installation/manager.js --rebind in this checkout; run worktrees use prepare-worktree-profile instead');
  return p;
 }
-function verifyOwned(root,p,includeBundle=true,operation){
+function compactChanges(root,prior,next,changes,expected,selected=[],choice){
+ const active=Object.values(next.destinations).flatMap(owners);
+ const plan=contexts.contextPlan(root,prior?.context_hooks,active,selected,choice,next.bundle_digests);
+ if(Object.keys(plan.records).length)next.context_hooks=plan.records;
+ else delete next.context_hooks;
+ for(const {relative,before,content} of plan.changes){
+  expected[relative]=before===null?null:c.hash(c.json({'':c.hash(before)}));
+  changes[relative]=content===null?null:content.toString('utf8');
+ }
+ return plan.preview;
+}
+function verifyOwned(root,p,includeBundle=true,operation,qualify=true){
+ if(p.context_hooks)contexts.contextPlan(root,p.context_hooks,Object.values(p.destinations).flatMap(owners),
+  [],undefined,p.bundle_digests,{verify:true,qualify});
  if(p.identity!==compositionIdentity(p))throw Error('Composition receipt identity mismatch');
  for(const [rel,record] of Object.entries(p.destinations)){
   if(!/^skill-tree-[a-z0-9-]+$/.test(record.name)||path.basename(rel)!==record.name)throw Error('Invalid owned destination');
@@ -431,7 +445,10 @@ function transaction(root,changes,expected={},beforeActivate=null,channel='core'
   const entries=[];let n=0;
   for(const [dest,change] of Object.entries(changes)){
    const old=Object.hasOwn(expected,dest)?expected[dest]:tree(dest),backup=backups+'/'+n,staged=change===null?null:stage+'/'+n;
-   if(change!==null){if(typeof change==='string'||Buffer.isBuffer(change)||change instanceof Uint8Array){const p=c.safe(root,staged);fs.mkdirSync(path.dirname(p),{recursive:true});fs.writeFileSync(p,change);}else materialize(root,staged,change);}
+   if(change!==null){if(typeof change==='string'||Buffer.isBuffer(change)||change instanceof Uint8Array){const p=c.safe(root,staged);fs.mkdirSync(path.dirname(p),{recursive:true});const settings=Object.values(contexts.hookFiles).includes(dest);
+    const mode=settings?(fs.lstatSync(c.safe(root,dest),{throwIfNoEntry:false})?.mode??0o600)&0o777:undefined;
+    fs.writeFileSync(p,change,{mode});if(settings)fs.chmodSync(p,mode);
+   }else materialize(root,staged,change);}
    const next=staged?tree(staged,dest):null;
    if(old!==next)entries.push({dest,old,next,backup,staged});n++;
   }
@@ -678,7 +695,7 @@ function plan(root,source,flavor,selections,options={}){
  const profileBefore=treeHash(root,PROFILE);
  const inherited=options[INITIAL_TRACKED_PROFILE]?.();
  const old=inherited??receipt(root);
- if(old&&!inherited)verifyOwned(root,old);
+ if(old&&!inherited)verifyOwned(root,old,true,undefined,false);
  const workflowBefore=treeHash(root,WORKFLOW);
  if(!old&&fs.existsSync(c.safe(root,INSTALL))){
   if(hasRetainedCore(root))throw missingReceipt(root);
@@ -772,6 +789,8 @@ function plan(root,source,flavor,selections,options={}){
   source_digests=old.source_digests;
  }
  const next={...profile,source_digests,destinations,bridges,bundle_digests};
+ const contextProviders=options.provider&&!hiddenInstall&&!options[INITIAL_WORKTREE_PROFILE]?[options.provider]:[];
+ const context_hooks=compactChanges(root,inherited?null:old,next,changes,bridgeBefore,contextProviders,options.contextHooks);
  if(Object.keys(agents).length)next.agents=agents;
  if(Object.keys(agents).length&&Object.keys(agentSettings).length)next.agent_settings=agentSettings;
  if(ownedWorkflow)next.workflow_runtime='owned-v1';
@@ -796,7 +815,7 @@ function plan(root,source,flavor,selections,options={}){
   const expected=change===null?null:typeof change==='string'?c.hash(c.json({'':c.hash(change)})):c.hash(c.json(Object.fromEntries(Object.entries(change).map(([rel,text])=>[rel,c.hash(text)]))));
   return treeHash(root,rel)!==expected;
  }).map(([rel])=>rel);
- return {profile:next,changes,delta,old,expected};
+ return {profile:next,changes,delta,old,expected,context_hooks};
 }
 function verify(root,source,allowForeign=false,operation){
  if(fs.existsSync(c.safe(root,transactionPaths().journal)))throw Error('Core installation recovery is required before profile verification');
@@ -873,6 +892,7 @@ function regenerateAgents(root,source,dryRun=false){
 function installScope(source,flavor,selections,options){
  return {source:c.sourceInputs(source),flavor,selections,bridges:options.bridges??[],
   ...(options.hiddenInstall!==undefined?{hidden_install:options.hiddenInstall}:{}),
+  ...(options.provider?{context_provider:options.provider,context_hooks:options.contextHooks??'default'}:{}),
   shared_workflow:options.sharedRuntime??'preserve-installed-layout',
   development_policy:options.developmentPolicy??null,recover_pending:options.recoverPending!==false,
   recover_plugins:options.recoverPluginPending!==false,
@@ -958,7 +978,7 @@ function navigationRefresh(root,profile){
 }
 
 function install(root,source,flavor,selections,options={}){
- if(options.dryRun){const result=plan(root,source,flavor,selections,options);return {profile:result.profile,delta:result.delta,action:'dry-run'};}
+ if(options.dryRun){const result=plan(root,source,flavor,selections,options);return {profile:result.profile,delta:result.delta,context_hooks:result.context_hooks,action:'dry-run'};}
  const setup={
   kind:'install',id:options.operationId,sharedWorkflow:options.sharedRuntime,
   scope:()=>installScope(source,flavor,selections,options),
@@ -995,19 +1015,20 @@ function install(root,source,flavor,selections,options={}){
    if(result.delta.length){try{restoreGeneration(root);}catch(recovery){throw Error('Profile verification failed; preserved generation backups require conflict review: '+error.message+'; '+recovery.message);}}
    throw error;
   }
-  return {profile:result.profile,delta:result.delta,action:result.delta.length?'installed':'verified no-op current',
+  return {profile:result.profile,delta:result.delta,context_hooks:result.context_hooks,action:result.delta.length?'installed':'verified no-op current',
    navigation_refresh:navigationRefresh(root,result.profile)};
  },{recoverPending:options.recoverPending,recoverPluginPending:options.recoverPluginPending,
     beforeRecovery:options.beforeActivationRecovery,initialProfile:Object.hasOwn(options,INITIAL_WORKTREE_PROFILE),
     setup:Object.hasOwn(options,INITIAL_WORKTREE_PROFILE)?undefined:setup});
 }
 function uninstall(root,selections,options={}){
- function action(){const p=receipt(root,true);verifyOwned(root,p);if(hasActiveOperation(root))throw Error('Active controller must stop before uninstall');const next=JSON.parse(c.json(p)),changes={},expected={};
+ function action(){const p=receipt(root,true);verifyOwned(root,p,true,undefined,false);if(hasActiveOperation(root))throw Error('Active controller must stop before uninstall');const next=JSON.parse(c.json(p)),changes={},expected={};
   for(const item of selections){const record=p.destinations[item.rel];if(!record||!owners(record).includes(item.provider))throw Error('Unowned uninstall destination for the selected provider: '+item.rel);
    const remaining=owners(next.destinations[item.rel]).filter(provider=>provider!==item.provider);
    if(remaining.length){next.destinations[item.rel].providers=remaining;next.destinations[item.rel].provider=remaining[0];}
    else{changes[item.rel]=null;expected[item.rel]=c.hash(c.json(record.files));delete next.destinations[item.rel];}
   }
+  const context_hooks=compactChanges(root,p,next,changes,expected);
   const agentProviders=new Set(Object.values(next.destinations).flatMap(owners));
   for(const [rel,record] of Object.entries(p.agents||{}))if(!agentProviders.has(record.provider)){
    changes[rel]=null;expected[rel]=treeHash(root,rel);delete next.agents[rel];
@@ -1026,7 +1047,7 @@ function uninstall(root,selections,options={}){
   if(grouping)next.task_grouping=grouping;
   requireGroupedQueueCompatibility(root,next,groupingFileReader(root,changes));
   next.identity=compositionIdentity(next);const stopped=stoppedWorkflow(root);if(stopped){changes[WORKFLOW]=stopped;expected[WORKFLOW]=treeHash(root,WORKFLOW);}
-  changes[PROFILE]=c.json(next);expected[PROFILE]=treeHash(root,PROFILE);if(!options.dryRun)transaction(root,changes,expected);return {action:options.dryRun?'dry-run uninstall':'removed',profile:next,delta:Object.keys(changes)};
+  changes[PROFILE]=c.json(next);expected[PROFILE]=treeHash(root,PROFILE);if(!options.dryRun)transaction(root,changes,expected);return {action:options.dryRun?'dry-run uninstall':'removed',profile:next,context_hooks,delta:Object.keys(changes)};
  }
  return options.dryRun?action():locked(root,action,{recoverPluginPending:options.recoverPluginPending});
 }

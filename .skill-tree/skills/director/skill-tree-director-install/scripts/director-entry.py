@@ -29,6 +29,13 @@ def main():
         operation = manifest['operation']
         if operation != root.name or not operation.startswith('skill-tree-director-'):
             raise ValueError('Director package does not match the selected operation')
+        if sys.argv[1:2]==['owner-status'] and operation!='skill-tree-director-status':
+            raise ValueError('Use the installed Director status operation for owner status')
+        if sys.argv[1:2]==['questions'] and operation!='skill-tree-director-decide':
+            raise ValueError('Use the installed Director decision operation for questions')
+        if (sys.argv[1:2] and sys.argv[1].startswith(('project-pause','project-resume'))
+                and operation != 'skill-tree-director-run'):
+            raise ValueError('Use the installed Director run operation for project pauses')
         helpers = {'skill-tree-director-review': 'director-handoff.py', 'skill-tree-director-audit': 'director-audit.py'}
         helper = helpers.get(operation, 'director-state.py')
         if operation == 'skill-tree-director-setup' and sys.argv[1:2] and sys.argv[1].startswith('update-'):

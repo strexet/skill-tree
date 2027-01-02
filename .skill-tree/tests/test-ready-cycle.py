@@ -74,10 +74,94 @@ class ReadyCycleTests(unittest.TestCase):
             wf.guard_shared_project(store,ready=plan['start'])
         launch = {**plan['start'],'director_ready':wf.ready_director_route(home,'site',plan['start']['ready_scope'])}
         wf.guard_shared_project(store,ready=launch)
+        grouped = self.preview(plan['task_ids']+[self.task('Additional task')])
+        binding = wf.ready_director_route(home,'site',grouped['start']['ready_scope'])
+        with self.assertRaisesRegex(ValueError,'frozen assignment'):
+            self.start(grouped,director_ready=binding)
+        self.assertFalse(store.load()['run_registry']['claims'])
+        helper = wf.director_dispatch_helper()
+        grant = dict(pr=True, merge=False, target_branch='main', owner_instruction='Open a PR only.')
+        step = dict(action='publish', actor='coordinator', skill='skill-tree-pr-review-cycle', gate='pr-grant')
+        route = dict(home=str(home), binding=launch['director_ready'], grant=grant, snapshot=plan['task_ids'],
+                     branch='feature/page', rules_root=str(home), rules_sha256=None, plugins=helper.route_plugins(self.root),
+                     review=dict(verdict='go', expected=dict(steps=[step]), review_sha256='a'*64))
+        run = dict(director_ready=route, director_ready_sha256=helper._digest(route), snapshot=route['snapshot'],
+                   workspace=dict(branch=route['branch']), delivery=dict(authorization=grant))
+        helper.guard_route(store,run,'publish',target='main')
+        auth = wf.extension_review_helper().retarget_pr_authorization(grant)
+        run['delivery'].update(authorization=auth,publication='.skill-tree/history/publications/pub-'+'b'*32+'.json')
+        helper.guard_route(store,run,'publish',target='main')
+        for change in (dict(instruction_digest='f'*64),dict(merge=True),dict(target_branch='develop')):
+            run['delivery']['authorization'] = dict(auth,**change)
+            with self.assertRaises(ValueError):
+                helper.guard_route(store,run,'publish',target='main')
         registry = home/'.skill-tree/director/registry.json'
         registry.write_text(registry.read_text().replace('"launch"','"status"'))
         with self.assertRaises(ValueError):
             wf.guard_shared_project(store,ready=launch)
+
+    def test_director_group_preserves_order_members_and_peer_holds(self):
+        dep = self.task('Shared support',touch='helper.py',priority=80)
+        roots = [self.task('Root '+str(i),[dep],touch='file'+str(i)+'.py',priority=100+i) for i in range(5)]
+        other = self.task('Unselected higher priority',touch='helper.py',priority=130)
+        store = wf.Store(self.root,neutral=True)
+        args = dict(id='site',queue_id=store.load()['run_registry']['queue_id'],repo_id=ws.repo_id(self.root),
+                    scope='.',allowed_effects=['preview','launch'])
+        original = store.future.read_bytes(),store.state.read_bytes()
+        def group(ids):
+            return wf.ready_group(store,args,ids,'develop')
+        for size in (3,5):
+            ordered = roots[:size]
+            result = group(ordered)
+            self.assertEqual(result,group(ordered))
+            self.assertEqual(result['ordered_roots'],ordered)
+            self.assertEqual(result['required_dependency_ids'],[dep])
+            self.assertEqual(set(result['members']),set(ordered+[dep]))
+            self.assertNotEqual(result['ready_scope'],group(ordered[::-1])['ready_scope'])
+            self.assertIn('helper.py',result['write_paths'])
+            self.assertNotIn(other,result['members'])
+            for change in (dict(target_branch='main'),dict(queue_id=wf.identity('Q')),
+                           dict(required_dependency_ids=[]),dict(write_paths=[]),dict(resources=['other'])):
+                with self.assertRaises(ValueError):
+                    wf.verify_ready_group(store,args,dict(result,**change))
+        self.assertEqual((store.future.read_bytes(),store.state.read_bytes()),original)
+        self.task('Later work',touch='later.py')
+        with self.assertRaises(ValueError):
+            wf.verify_ready_group(store,args,result)
+        result = group(roots)
+        self.start(self.preview([other]))
+        with self.assertRaisesRegex(ValueError,'overlap'):
+            wf.verify_ready_group(store,args,result)
+        with self.assertRaises(ValueError):
+            group([other,roots[0]])
+        self.assertFalse(set(store.load()['run_registry']['claims']).intersection(roots+[dep]))
+
+    def test_director_group_recognizes_named_core_resources(self):
+        compiler = load('common/scripts/director-plans.py')
+        (self.root/'.skill-tree/config/repository.json').write_text(json.dumps(dict(schema=1,role='source',
+            recipes={'fixture-browser':dict(lane='browser',input_paths=['source.py'],argv=['fixture-browser'])})))
+        (self.root/'.skill-tree/worktree-profile.json').write_text(json.dumps(dict(schema=1,exclusive_resources=['browser:fixture'])))
+        roots = [self.task('First',recipe_id='fixture-browser'),self.task('Second')]
+        store = wf.Store(self.root,neutral=True)
+        area = dict(id='site',queue_id=store.load()['run_registry']['queue_id'],repo_id=ws.repo_id(self.root),
+                    scope='.',role='web',capabilities=['core-task'],allowed_effects=['preview','launch'])
+        group = wf.ready_group(store,area,roots,'develop')
+        self.assertEqual(group['resources'],['browser:fixture'])
+        spec = dict(id='fixture',role='web',area_id='site',workspace='recorded-worktree',
+                    target_branch='develop',capability='core-task',child=dict(ready_group=group),effects=['launch'],
+                    write_paths=group['write_paths'],resources=['browser:fixture'],depends_on=[],pins=[],
+                    expected_result='Review the group.',check='suite',authority_ref='owner',stop_rules=['Stop on drift.'])
+        qualified = dict(head='a'*40,profile_sha256='b'*64,qualification_sha256='c'*64,target_branch='develop')
+        def compile_spec(value):
+            return compiler.compile_assignment({'site':area},value,lambda *a,**k:qualified,None,
+                                               lambda selected,child:dict(ready_group=wf.verify_ready_group(store,selected,child['ready_group'])),wf)
+        self.assertEqual(compile_spec(spec)['resources'],['browser:fixture'])
+        with self.assertRaises(ValueError):
+            compile_spec(dict(spec,resources=[]))
+        with self.assertRaises(ValueError):
+            compile_spec(dict(spec,resources=['extra']))
+        with self.assertRaises(ValueError):
+            compile_spec(dict(spec,target_branch='main'))
 
     def test_group_scope_rejects_replaced_roots_and_preserves_dependency(self):
         dep = self.task('Support',touch='helper.py',priority=90)

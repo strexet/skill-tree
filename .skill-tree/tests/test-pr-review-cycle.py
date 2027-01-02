@@ -638,6 +638,89 @@ class ReviewCycleTests(IsolatedGitFixture):
         record=pr.reconcile(self.record,self.snapshot)
         for change in [{'source_branch':'feature/other'},{'repo_id':'other'},{'remote':'other'},{'remote_id':'other-endpoint'},{'pr':{'id':'unrelated'}}]:
             with self.subTest(change=change),self.assertRaises(pr.ReviewError):pr.reconcile(record,{**self.snapshot,**change})
+    def test_group_publication_retains_grant_and_exact_reviewed_merge(self):
+        pid = 'e'*32
+        roots = ['one','two']
+        group = dict(task_ids=roots,ordered_roots=roots,required_dependency_ids=['required'],completed_dependency_ids=[],
+                     ready_scope='a'*64,repo_id=self.snapshot['repo_id'],queue_id='selected',target_branch='develop',
+                     members={k:'d'*64 for k in roots+['required']})
+        route = dict(assignment='group',run_id='parent',identity=dict(queue_id='selected'),ready_group=group)
+        instruction = 'Open the fixture PR.'
+        original = dict(pr=True,merge=False,owner_instruction=instruction,target_branch='develop')
+        policy = dict(run_id='child',target_branch='develop')
+        delivery = dict(authorization=original,directed_authorization=original,final_qualification=policy,
+                        publication='.skill-tree/history/publications/pub-'+pid+'.json',
+                        directed_remote=dict(remote='origin',expected_remote_sha256='f'*64))
+        run = dict(id='child',director_route=route,mode='all',implementation_operation='implement-all',
+                   snapshot=roots,admitted_task_ids=roots+['required'],delivery=delivery,
+                   workspace=dict(remote='origin',repo_id=self.snapshot['repo_id']))
+        ready = self.ready()
+        ready.update(publication_id=pid,final_qualification=policy)
+        ready['authorization']['instruction_digest'] = pr.digest(pr.instructions(pr.instruction_lines(instruction)))
+        pr.require_group_authority(run,ready)
+        self.assertTrue(pr.publication_complete(ready))
+        with self.assertRaises(ValueError):
+            pr.require_group_authority(run,dict(ready,authorization=dict(ready['authorization'],merge=True)))
+        with self.assertRaises(ValueError):
+            pr.require_group_merge(run,ready,pid)
+        original.update(merge=True,owner_instruction='Open and merge the fixture PR.')
+        ready['authorization'].update(merge=True,instruction_digest=pr.digest(
+            pr.instructions(pr.instruction_lines(original['owner_instruction']))))
+        snapshot = dict(self.snapshot,approved=True)
+        with self.assertRaisesRegex(ValueError,'final validation'):
+            pr.merge_gate(ready,snapshot)
+        # Model a confirmed provider observation independently of running a real suite.
+        approved = deepcopy(ready)
+        approved['merge_boundary'] = {k:snapshot[k] for k in ('head','base_oid','target_branch')}
+        with patch.object(pr.ws,'project_pause',return_value=dict(generation=1)), self.assertRaisesRegex(ValueError,'pause'):
+            pr.publication_operation(Path('.'),approved,snapshot,'merge',dict(operation='merge'))
+        outcome = dict(merged=True,sha='f'*40)
+        approved.update(status='merged',merge_commit=outcome['sha'],local_target_sync=dict(status='synchronized'),
+                        final_validation=dict(phase='qualified'),
+                        operations=dict(merge=dict(state='confirmed',result=outcome,reviewed_pair=approved['merge_boundary'])))
+        delivery.update(pr=snapshot['pr'],status='merged',merge_commit=outcome['sha'],order_completed=True,
+                        authorization=approved['authorization'],local_target_sync=approved['local_target_sync'])
+        for _ in range(2):
+            pr.require_group_merge(run,approved,pid)
+        for changed in (dict(head='1'*40),dict(base_oid='2'*40)):
+            with self.assertRaises(ValueError):
+                pr.require_group_merge(run,dict(approved,identity=dict(approved['identity'],**changed)),pid)
+        with self.assertRaises(ValueError):
+            pr.require_group_merge(run,dict(approved,operations={}),pid)
+        with self.assertRaises(ValueError):
+            pr.require_group_merge(run,dict(approved,final_validation={}),pid)
+
+    def test_project_pause_blocks_publication_and_keeps_exact_receipt_recovery(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            original = deepcopy(self.record)
+            push = dict(action='push',head=self.snapshot['head'])
+            prepared = pr.publication_operation(root,original,self.snapshot,'push',push)
+            with patch.object(pr.ws,'project_pause',return_value=dict(generation=1)):
+                for action in ('push','create-pr','mark-ready','comment','merge'):
+                    request = dict(operation='merge') if action=='merge' else dict(action=action)
+                    with self.assertRaisesRegex(ValueError,'project pause'):
+                        pr.publication_operation(root,original,self.snapshot,action,request)
+                with self.assertRaisesRegex(ValueError,'project pause'):
+                    pr.publication_operation(root,prepared,self.snapshot,'push',push)
+                confirmed = pr.publication_operation(root,prepared,self.snapshot,'push',push,dict(head=self.snapshot['head']))
+                self.assertEqual(pr.publication_operation(root,confirmed,self.snapshot,'push',push),confirmed)
+                with self.assertRaises(ValueError):
+                    pr.publication_operation(root,original,self.snapshot,'fresh',dict(action='comment'),dict(id=1))
+                provider = pr.GitHub(root,'owner/repo')
+                with patch.object(provider,'gh',return_value=[]) as gh, patch.object(provider,'find',return_value=None):
+                    for effect in (lambda:provider.ensure('topic','develop','title','body'),
+                                   lambda:provider.comment(1,'key','body'),
+                                   lambda:provider._merge_expected_head(1,'a'*40,'merge')):
+                        with self.assertRaisesRegex(ValueError,'project pause'):
+                            effect()
+                    self.assertTrue(all('GET' in call.args for call in gh.call_args_list))
+                with patch.object(provider,'find',return_value=dict(number=1)), patch.object(provider,'gh') as write:
+                    with self.assertRaisesRegex(ValueError,'project pause'):
+                        provider.ensure('topic','develop','title','body')
+                    write.assert_not_called()
+            self.assertEqual(original,self.record)
+
     def test_operation_receipts_preserve_lost_response_recovery_and_conflict_detection(self):
         request={'commit':'c'*40,'finding':'F-1'};prepared=pr.operation(self.record,'fix-1',request);self.assertEqual(prepared['operations']['fix-1']['state'],'prepared')
         confirmed=pr.operation(prepared,'fix-1',request,{'provider_id':'C1'});self.assertEqual(pr.operation(confirmed,'fix-1',request,{'provider_id':'C1'}),confirmed)
@@ -696,7 +779,11 @@ class ReviewCycleTests(IsolatedGitFixture):
                 self.assertFalse(hasattr(missing.exception,'provider_refusal'))
 
     def test_guarded_merge_uses_the_http_envelope_instead_of_noisy_stderr(self):
-        provider = pr.GitHub('/unused', 'owner/repo', host='github.com')
+        # Keep provider responses local to the adapter. Pause checks use real local Git.
+        root = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.object(pr, 'subprocess', SimpleNamespace(
+            run=subprocess.run, TimeoutExpired=subprocess.TimeoutExpired)))
+        provider = pr.GitHub(root, 'owner/repo', host='github.com')
         denied = subprocess.CompletedProcess([], 1,
             b'HTTP/2.0 403 Forbidden\r\nContent-Type: application/json\r\n\r\n'
             b'{"message":"Workflow update denied","status":"403"}',
@@ -719,7 +806,11 @@ class ReviewCycleTests(IsolatedGitFixture):
             self.assertEqual(provider._merge_expected_head(29, 'a' * 40, 'merge'), merged)
 
     def test_guarded_merge_leaves_an_uncertain_response_for_reconciliation(self):
-        provider = pr.GitHub('/unused', 'owner/repo')
+        # Keep provider responses local to the adapter. Pause checks use real local Git.
+        root = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.object(pr, 'subprocess', SimpleNamespace(
+            run=subprocess.run, TimeoutExpired=subprocess.TimeoutExpired)))
+        provider = pr.GitHub(root, 'owner/repo')
         stderr = 'gh: This fallback must remain unused (HTTP 403)'
         for stdout in (
             'HTTP/2.0 403 Forbidden\n\n{"message":"Bearer some-private-token"}',

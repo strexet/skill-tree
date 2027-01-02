@@ -331,6 +331,7 @@ def projects(root):
         if area['role'] == 'source-maintenance' or area['scope'] != '.':
             continue
         item = {'id':area['id'], 'role':area['role'], 'queue_id':area['queue_id'],
+                'scope':area['scope'], 'repo_id':area['repo_id'],
                 'allowed_effects':area['allowed_effects'], 'state':'available'}
         try:
             checkout = O._child_root(registry, bindings, area['id'])

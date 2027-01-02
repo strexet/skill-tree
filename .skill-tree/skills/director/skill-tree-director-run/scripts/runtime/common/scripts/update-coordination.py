@@ -394,3 +394,99 @@ def wait(root, wf, marker, *, seconds, static=None):
 def release(root, wf, marker):
     owned(root, wf, marker)
     (root/wf.workspaces.UPDATE_REQUEST).unlink()
+
+
+def project_snapshot(store, wf):
+    """Observe canonical project receipts without borrowing the installation barrier."""
+    state = store.load()
+    registry = state['run_registry']
+    progress = state.get('task_progress',{})
+    runs, workers, publications, in_flight, terminal = {}, {}, {}, {}, {}
+    root = store.root
+    for rid,run in registry['runs'].items():
+        if run.get('finished_at') and wf.workspaces.delivery_finished(run):
+            terminal[rid] = digest(run)
+            continue
+        tasks = {tid:row for tid,row in progress.items() if row.get('run_id')==rid}
+        checkpoint = digest([run,tasks])
+        runs[rid] = dict(phase=run['phase'],task_id=run.get('current_task_id'),checkpoint=checkpoint,
+                         next_action=run.get('next_action'),delivery=run.get('delivery',{}).get('status'),
+                         held=bool(run.get('stop_reason') or run.get('director_question_hold')),
+                         completed=run.get('completed_ids',[]),remaining=[tid for tid in run.get('admitted_task_ids',[])
+                            if tid not in run.get('completed_ids',[])])
+        if run.get('workspace_state')=='reserved':
+            # Unstarted reservations can only continue after the run holder confirms a safe stop.
+            locator = wf.workspaces.runtime(root) or {}
+            path = locator.get('pending_worktrees',{}).get(rid) or locator.get('worktrees',{}).get(rid)
+            if not path or Path(path).exists() or Path(path).is_symlink():
+                in_flight[rid] = 'workspace-reservation'
+            else:
+                runs[rid]['prepared'] = 'workspace-reservation'
+    for tid,row in progress.items():
+        if not row.get('run_id') and row.get('stage') in ('implementing','awaiting-validation','blocked'):
+            workers[tid] = dict(role='standalone',checkpoint=digest(row),task_id=tid)
+        if row.get('task_git_attempt'):
+            attempt = row['task_git_attempt']
+            locator = wf.workspaces.runtime(root) or {}
+            checkout = Path(locator.get('worktrees',{}).get(row.get('run_id'),root))
+            # The ref may still be at the original parent after the pause interrupted the write.
+            branch = wf.workspaces.checked_out_branch(checkout)
+            if any(branch[k]!=attempt[k] for k in ('checkout','ref')) or branch['head']!=attempt['parent']:
+                in_flight[tid] = 'commit-acknowledgement'
+            else:
+                (runs[row['run_id']] if row.get('run_id') else workers[tid])['prepared'] = 'task-commit'
+        for cid,slot in row.get('checks',{}).items():
+            if wf.pending_check_attempt(slot):
+                in_flight[tid+'/'+cid] = 'validation'
+
+    def records(area,pattern):
+        folder = root/'.skill-tree'/area
+        if folder.resolve()!=folder:
+            raise ValueError('Unsafe pause evidence directory')
+        for path in sorted(folder.glob(pattern)):
+            if not path.is_file() or path.is_symlink():
+                raise ValueError('Restore pause evidence')
+            yield path.stem,json.loads(store.owned(path.relative_to(root).as_posix()).read_bytes())
+
+    for key,record in records('history/worker-handoffs','wr-*.json'):
+        if key!=record['run_id'].lower():
+            raise ValueError('Worker receipt identity changed')
+        for slot,attempts in record['slots'].items():
+            if not attempts:
+                continue
+            row = attempts[-1]
+            if row.get('cleanup') or row.get('superseded'):
+                terminal[key+'/'+slot] = digest(row)
+                continue
+            workers[key+'/'+slot] = dict(role='worker',actor=row.get('worker_id'),generation=row.get('generation'),
+                task_id=row.get('task_id'),run_id=record['run_id'],checkpoint=digest(row))
+    for key,record in records('history/publications','pub-*.json'):
+        identity = record['identity']
+        pid = record['publication_id']
+        if key!='pub-'+pid:
+            raise ValueError('Publication receipt identity changed')
+        open_ops = [k for k,v in record.get('operations',{}).items() if v.get('state')!='confirmed' or v.get('result') is None]
+        pending_validation = [k for k,v in (record.get('final_validation') or {}).get('attempts',{}).items()
+                              if v.get('status') not in ('passed','failed','cancelled')]
+        if record['status'] in ('closed','merged','superseded') and not open_ops and not pending_validation:
+            if record['status']!='merged' or wf.backlog_commit_id(record.get('merge_commit')):
+                terminal[pid] = digest(record)
+                continue
+        for k in open_ops:
+            in_flight[pid+'/'+k] = 'provider-acknowledgement'
+        for k in pending_validation:
+            in_flight[pid+'/'+k] = 'final-validation'
+        publications[pid] = dict(status=record['status'],checkpoint=digest(record),head=identity.get('head'),
+            base=record.get('base_oid') or (record.get('review') or {}).get('base_oid'),
+            target=identity.get('target_branch'),number=(record.get('pr') or {}).get('number'))
+    for key,chain in records('invocations','*.json'):
+        if any(a.get('status') not in ('returned','failed','unavailable','cancelled')
+               for a in chain.get('attempts',{}).values()):
+            in_flight[key] = 'hook'
+    for outcome in store.outcomes():
+        if outcome['task_id'] not in workers and not outcome.get('run_id'):
+            terminal[outcome['task_id']] = digest(outcome)
+    blockers = [{k:v for k,v in row.items() if k!='age_seconds'} for row in wf.queue_blockers(state)]
+    return dict(queue_id=registry['queue_id'],queue_sha256=wf.file_hash(store.future),state_sha256=wf.file_hash(store.state),
+                runs=runs,workers=workers,publications=publications,in_flight=in_flight,terminal=terminal,
+                resources=registry.get('resources',{}),claims=registry.get('claims',{}),blockers=blockers)

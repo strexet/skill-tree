@@ -62,6 +62,183 @@ class DirectorStatusTests(unittest.TestCase):
                                    'local_base_authorization': 'Disposable Director status control authorizes local base.',
                                    'worktree': str(path)})
 
+    def test_compact_registered_pause_rules_and_incomplete_context(self):
+        source = self.base/'maintenance'
+        self.init_repo(source)
+        self.register({**self.request, 'areas':[self.area('project','general',self.repo,'.'),
+                       self.area('maintenance','source-maintenance',source,'.skill-tree')]})
+        pause = WS.pause_file(self.repo,1)
+        pause.parent.mkdir(parents=True, exist_ok=True)
+        pause.write_text(json.dumps(dict(schema=1,generation=1,phase='held',reason='SECRET',request_sha256='a'*64)))
+        def context():
+            before = self.snapshot(self.base)
+            result = subprocess.run([os.sys.executable,'-I','-B',str(CORE/'common/scripts/whats-next.py'),
+                                    str(self.repo),'--compact-context','--director-root',str(self.parent)],
+                                    timeout=6,capture_output=True,check=True)
+            self.assertEqual(self.snapshot(self.base),before)
+            self.assertLessEqual(len(result.stdout),2048)
+            self.assertNotIn(b'SECRET',result.stdout)
+            self.assertTrue(result.stdout.startswith(b'PAUSED'))
+            return result.stdout.decode()
+        self.assertIn('Director menu',context())
+        rules = self.parent/DIRECTOR.OWNER_RULES
+        rules.write_text(json.dumps(dict(schema=1,projects={'project':dict(branches={'develop':dict(
+            prohibit=['merge'],exclude=['coordinator','secret'])})})))
+        view = context()
+        self.assertIn('prohibited merge',view)
+        self.assertIn('excluded coordinator',view)
+        self.assertNotIn('secret',view)
+        rules.write_text('{'*33000)
+        self.assertIn('incomplete',context())
+        rules.unlink()
+        linked = self.base.parent/(self.base.name+'-outside')
+        self.git(self.repo,'worktree','add','-b','feature/related',str(linked),'HEAD')
+        self.addCleanup(shutil.rmtree,linked)
+        marker = self.base/DIRECTOR.DIRECTOR_HOME
+        marker.mkdir(parents=True)
+        (marker/'workspace.json').write_text('{"schema":1,"kind":"director-workspace"}')
+        for relative in (DIRECTOR.REGISTRY,DIRECTOR.BINDINGS):
+            (marker/relative).parent.mkdir(parents=True,exist_ok=True)
+            shutil.copyfile(self.parent/relative,marker/relative)
+        observed = subprocess.check_output([os.sys.executable,'-I','-B',str(CORE/'common/scripts/whats-next.py'),
+                                            str(linked),'--compact-context'],timeout=6)
+        self.assertTrue(observed.startswith(b'PAUSED'))
+        self.assertIn(b'Director menu',observed)
+        self.assertNotIn(b'incomplete',observed)
+        shutil.rmtree(marker)
+        (self.parent/DIRECTOR.BINDINGS).unlink()
+        self.assertIn('incomplete',context())
+
+    def test_workspace_discovery_distinguishes_links_clones_and_unknown_activity(self):
+        self.register()
+        linked = self.base/'project-other'
+        self.git(self.repo,'worktree','add','--detach',str(linked),'HEAD')
+        clone = self.base/'project-copy'
+        self.git(self.base,'clone','--local',str(self.repo),str(clone))
+        self.git(clone,'remote','set-url','origin','https://fixture:secret@invalid.test/local')
+        hidden = self.base/'node_modules'
+        hidden.mkdir()
+        self.init_repo(hidden/'not-a-project')
+        self.init_repo(clone/'nested')
+        (self.base/'alias').symlink_to(self.repo)
+        (self.base/'unknown/.git').mkdir(parents=True)
+        slot = self.repo/'.git/worktrees/malformed'
+        slot.mkdir()
+        os.mkfifo(slot/'commondir')
+        (self.base/'invalid').mkdir()
+        (self.base/'invalid/.git').write_text('gitdir: '+str(slot))
+        (self.base/'outside').mkdir()
+        (self.base/'outside/.git').write_text('gitdir: /unrelated/secret')
+        before = self.snapshot(self.base)
+        with patch.object(DIRECTOR,'director_workspace',return_value=self.base):
+            scan = self.director.status()['registration']
+            self.assertEqual(scan['coverage'],'partial')
+            self.assertEqual([item['destination'] for item in scan['warnings']],['project-copy'])
+            self.assertEqual(scan['warnings'][0]['head'],self.git(clone,'rev-parse','HEAD')[:12])
+            self.assertGreaterEqual(scan['unknown'],3)
+            self.assertNotIn(str(self.base),json.dumps(scan))
+            self.assertNotIn('secret',json.dumps(scan))
+            self.assertNotIn('registration',self.director.status({'area_ids':['story']}))
+            later = self.director.status({'activity':{'now':'2099-01-01T00:00:00Z'}})['registration']
+            self.assertFalse(later['warnings'])
+            with patch.object(DIRECTOR,'_destination_git',side_effect=subprocess.TimeoutExpired('git',1)):
+                unavailable = self.director.status()['registration']
+                self.assertFalse(unavailable['warnings'])
+                self.assertGreater(unavailable['unknown'],0)
+        self.assertEqual(before,self.snapshot(self.base))
+
+    def test_blocker_projection_preserves_legacy_uncertainty_and_wait_evidence(self):
+        now = '2026-12-30T00:05:00+00:00'
+        rid, tid = WF.identity('WR'), WF.identity('T')
+        run = dict(id=rid, current_task_id=tid, phase='blocked', stop_reason='Please ask the owner')
+        state = dict(run_registry=dict(runs={rid:run},queue_id=WF.identity('Q')),tasks=[],task_progress={})
+        original = json.dumps(state)
+        legacy = WF.run_blocker(run, at=now)
+        self.assertEqual((legacy['eligible'],legacy['age_seconds'],legacy['responsibility']), ([],None,'unknown'))
+        self.assertEqual(json.dumps(state),original)
+        for actor in ('external','coordinator'):
+            run['checkpoint_wait'] = dict(responsibility=actor, first_observed='2026-12-30T00:00:00Z',
+                source_sha256='a'*64,release_condition='Confirm the recorded result', stop_sha256=WF.digest(WF.dump(run['stop_reason']).encode()))
+            core = WF.queue_blockers(state,at=now)
+            self.assertEqual(core, DIRECTOR.queue_blockers({'status':'ready','state':state},now))
+            self.assertEqual(core[0]['age_seconds'],300)
+            self.assertEqual(core[0]['responsibility'],actor)
+            self.assertTrue(core[0]['next_action'])
+            self.assertNotIn('owner',core[0]['eligible'])
+        run['stop_reason'] = 'Different hold'
+        self.assertEqual(WF.run_blocker(run)['responsibility'],'unknown')
+        self.assertEqual(DIRECTOR.queue_blockers({'status':'unavailable'},now),[])
+
+    def test_reconcile_requires_explicit_route_evidence(self):
+        module = WF.owned_module('status_evidence', CORE/'common/scripts/director-workspace-audit.py')
+        rid = WF.identity('WR')
+        route = {'run_id': rid, 'audit_coverage': 'outside-director-assignment'}
+        area = dict(id='game', repo_id='a'*64, queue_id='queue', scope='.')
+        task = WF.identity('T')
+        spec = dict(id='start', area=area, child=dict(task_id=task), authority_ref='owner')
+        run = dict(id=rid, admitted_task_ids=[task], started_at=WF.now(), workspace=dict(base_branch='develop'))
+        claim = dict(selector={}, assignment_id='start', run_id=rid, plan_sha256='c'*64, authority_ref='owner',
+                     task_ids=[task], started_at=run['started_at'], target='develop', reference='private owner decision')
+        def check(data):
+            with patch.object(DIRECTOR, '_plan_helper') as planner:
+                planner.return_value.frozen.return_value = ({'assignments': [spec]}, 'c'*64)
+                return module.route_row(DIRECTOR, self.director, area, run, 'develop', route, data)['code']
+        for decision, result in [('authorized', 'authorized-direct'), ('exception', 'plan-exception'),
+                                 ('denied', 'unauthorized-start'), ('project-handoff', 'origin-unknown')]:
+            claim['decision'] = decision
+            data = {rid: dict(claim=claim, evidence_sha256=DIRECTOR._digest(claim))}
+            self.assertEqual(check(data), result)
+            with patch.dict(claim, run_id=WF.identity('WR')):
+                data[rid]['evidence_sha256'] = DIRECTOR._digest(claim)
+                self.assertEqual(check(data), 'origin-unknown')
+        self.assertEqual(check({}), 'origin-unknown')
+        self.assertEqual(check({rid: {'decision': 'denied'}}), 'origin-unknown')
+        route['audit_coverage'] = 'director-assignment'
+        self.assertEqual(check({}), 'verified-dispatch')
+
+    def test_stalled_parent_requires_separate_proof_of_idle_work(self):
+        parent = {'phase': 'running', 'director_run_id': WF.identity('DR'),
+                  'assignments': {str(i): {'dispatches': {}} for i in range(6)},
+                  'timeline': [{'sequence': 1, 'event': 'run-started', 'recorded_at': '2026-12-21T00:00:00Z'}]}
+        options = {'now': '2026-12-21T00:05:00Z', 'threshold_seconds': 300}
+        def observe(**kw):
+            return DIRECTOR._assess_parent(parent, options, **kw)
+        self.assertTrue(observe()['stalled'])
+        self.assertEqual(observe()['idle'], 'unknown')
+        self.assertEqual(observe()['assignments'], 6)
+        parent['supervision'] = {'units': {}}
+        eligible = {'eligible': 1, 'holds': {}, 'identity': 'a' * 64}
+        start = observe(eligibility=eligible)
+        self.assertEqual(start['idle'], 'observing')
+        options['previous'] = {parent['director_run_id']: start['observation']}
+        options['now'] = '2026-12-21T00:10:00Z'
+        self.assertEqual(observe(eligibility=eligible)['idle'], 'actionable')
+        self.assertEqual(observe(eligibility=dict(eligible, identity='b' * 64))['idle'], 'observing')
+        held = {'eligible': 0, 'holds': {'review-scope-unverified': 6}, 'identity': 'c' * 64}
+        self.assertEqual(observe(eligibility=held)['idle'], 'held')
+        parent['supervision']['units'] = {'unit': {'current_generation': 1, 'attempts': {'1': {
+            'status': 'running', 'last_heartbeat_at': options['now'], 'last_progress_at': options['now']}}}}
+        self.assertFalse(observe(eligibility=eligible)['stalled'])
+        self.assertEqual(observe(eligibility=eligible)['idle'], 'active')
+        parent['supervision']['units']['unit']['attempts']['1']['last_progress_at'] = parent['timeline'][0]['recorded_at']
+        parent['timeline'].append({'sequence': 2, 'event': 'supervision-heartbeat', 'recorded_at': options['now']})
+        self.assertTrue(observe(eligibility=eligible)['stalled'])
+        self.assertEqual(observe(eligibility=eligible)['workers'], 'active')
+        self.assertEqual(observe(eligibility=eligible)['idle'], 'active')
+        parent['supervision']['units'] = {}
+        parent['assignments']['1']['dispatches']['start'] = {'status': 'recorded'}
+        self.assertEqual(observe(eligibility=eligible)['idle'], 'unknown')
+        with patch.object(DIRECTOR, '_run_helper', return_value=False) as gate:
+            self.assertIsNone(DIRECTOR._eligible_work(None, parent, 'a' * 64, {'0': {}}, {}))
+            self.assertEqual(gate.call_args.args[1], 'observe-launches')
+        for phase in ('paused', 'cancelled', 'completed'):
+            parent['phase'] = phase
+            self.assertFalse(observe()['stalled'])
+        parent['phase'] = 'running'
+        parent.pop('timeline')
+        self.assertIsNone(observe()['age_seconds'])
+        self.assertEqual(observe()['idle'], 'unknown')
+
     def test_status_preserves_all_bytes_and_reports_independent_work(self):
         art = self.task(self.repo, 'Build lantern art')
         story = self.task(self.repo, 'Review lantern story')
@@ -182,6 +359,38 @@ class DirectorStatusTests(unittest.TestCase):
         self.assertEqual(direct['audit_coverage'], 'outside-director-assignment')
         self.assertEqual(self.director.status({'project_work':{'area_id':'project', 'run_id':run['id']}})['project_work'][0]['runs'], view[0]['runs'])
         self.assertEqual((self.snapshot(self.parent), self.snapshot(self.repo)), before)
+
+    def test_recorded_external_wait_reaches_project_and_core_views(self):
+        task = self.task(self.repo, 'Observe the external result')
+        run = self.run_fixture(self.repo, task, self.base / 'external-wait')
+        source = self.base / 'maintenance-source'
+        self.init_repo(source)
+        self.register({**self.request, 'areas':[self.area('project','general',self.repo,'.'),
+            self.area('maintenance','source-maintenance',source,'.skill-tree')]})
+        store = WF.Store(self.repo,run['id'])
+        wait = dict(responsibility='external',source_sha256='e'*64,release_condition='Confirm provider status')
+        stop = dict(phase='blocked',stop_reason='Provider pending',wait_evidence=wait)
+        WF.checkpoint(store,stop)
+        before = store.state.read_bytes()
+        with self.assertRaises(ValueError):
+            WF.checkpoint(store,dict(stop,wait_evidence=dict(wait,responsibility='coordinator')))
+        view = self.director.status()['blockers']
+        self.assertEqual(len(view),1)
+        self.assertEqual(view[0]['responsibility'],'external')
+        self.assertEqual(view[0]['scope']['task_id'],task)
+        tool = WF.owned_module('next_projection',CORE/'common/scripts/whats-next.py')
+        self.assertEqual(tool.inspect(self.repo,run_id=run['id'])['blockers'][0]['source_sha256'],'e'*64)
+        self.assertEqual(store.state.read_bytes(),before)
+        resume = dict(phase=view[0]['prior_phase'],stop_reason=None)
+        release = dict(actor='external',wait_sha256=view[0]['wait_sha256'],result_sha256='f'*64)
+        for bad in (resume,dict(resume,release_wait=dict(release,actor='owner')),
+                    dict(resume,release_wait=dict(release,wait_sha256='0'*64))):
+            with self.assertRaises(ValueError):
+                WF.checkpoint(store,bad)
+        self.assertEqual(store.state.read_bytes(),before)
+        released = WF.checkpoint(store,dict(resume,release_wait=release))
+        self.assertEqual(released['wait_receipts'][0]['actor'],'external')
+        self.assertEqual(self.director.status()['blockers'],[])
 
     def test_standalone_outcome_retains_task_and_outcome_without_a_run(self):
         task_id, outcome_id = WF.identity('T'), WF.identity('O')

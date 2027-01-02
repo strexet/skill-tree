@@ -35,7 +35,8 @@ def sha(value):
 
 def _context(command, payload):
     extra = {'answer'} if command == 'director-question-release' else set()
-    require(isinstance(payload, dict) and set(payload) == FIELDS | extra,
+    fields = FIELDS | ({'blocker'} if isinstance(payload,dict) and 'blocker' in payload else set())
+    require(isinstance(payload, dict) and set(payload) == fields | extra,
             'Director child handoff requires the exact context fields')
     for field, prefix in (('director_run_id', 'DR'), ('child_run_id', 'WR'), ('task_id', 'T'),
                           ('question_id', 'DQ'), ('attempt_id', 'DA')):
@@ -45,10 +46,10 @@ def _context(command, payload):
     if extra:
         answer = payload['answer']
         require(isinstance(answer, dict) and set(answer) == {'choice', 'origin', 'actor', 'authority_ref', 'evidence_sha256'}
-                and answer['origin'] in {'owner', 'approved-default'} and sha(answer['evidence_sha256'])
+                and answer['origin'] in {'owner', 'approved-default', 'coordinator'} and sha(answer['evidence_sha256'])
                 and all(isinstance(answer[key], str) and answer[key] and '\0' not in answer[key]
                         for key in ('choice', 'actor', 'authority_ref')), 'Director child release requires verified answer metadata')
-    return {field: payload[field] for field in FIELDS}
+    return {field: payload[field] for field in fields}
 
 
 def _selected(store, context):
@@ -153,6 +154,7 @@ def _read(dispatch, store, context, command, request=None):
 def _require_hold(run, marker, context, current):
     require(marker and all(marker.get(field) == context[field] for field in
                            ('director_run_id', 'question_id', 'attempt_id', 'question_sha256'))
+            and marker.get('blocker') == context.get('blocker')
             and run['phase'] == 'blocked' and run['stop_reason'] == marker['stop_reason']
             and all(marker.get(field) == value for field, value in current.items()),
             'Child checkpoint, admission or original hold changed')
@@ -212,6 +214,8 @@ def handle(store, command, payload, *, verify_parent=None):
             stop = 'Waiting for Director decision ' + context['question_id']
             run[HOLD] = {**current, 'prior': prior, 'stop_reason': stop,
                          **{field: context[field] for field in ('director_run_id', 'question_id', 'attempt_id', 'question_sha256')}}
+            if 'blocker' in context:
+                run[HOLD]['blocker'] = deepcopy(context['blocker'])
             run.update(phase='blocked', stop_reason=stop, next_action='Wait for the exact directed answer')
         else:
             _require_hold(run, marker, context, current)
@@ -228,3 +232,30 @@ def handle(store, command, payload, *, verify_parent=None):
         wf.validate_run(run)
         store.save(text, state, {relative: wf.dump(evidence)}, update_navigation=False)
         return evidence
+
+
+def detail(state, name, project, question, sha, status, style):
+    blocker = question.get('blocker',{})
+    options = [dict(option,cost=question.get('costs',{}).get(option['id'],'unknown'))
+               for option in question['options']]
+    labels = ('question_id','question_sha256','attempt_id','child_run_id','task_id','recipient','requester',
+              'key','affected_areas','deadline','blocked_action','recommendation')
+    result = {key:question[key] for key in labels}
+    result.update(director_run_id=state['director_run_id'],assignment_id=name,project=project,
+                  state=status,issue=question.get('issue',question['blocked_action']),options=options,
+                  sources=dict(references=question.get('sources',[]),start=question['start_receipt_sha256'],
+                               hold=(question.get('hold') or {}).get('receipt_sha256')),
+                  responsibility=blocker.get('responsibility','unknown'),eligible=blocker.get('eligible',[]),
+                  release_condition=blocker.get('release_condition','unknown'),expected_run_sha256=sha,
+                  owner_action=status in ('open','pending-confirmation'))
+    if question.get('proposal'):
+        result['proposal'] = question['proposal']
+    if question.get('answer'):
+        result['answer'] = question['answer']
+    if status=='approved-default':
+        result['approved_choice'] = question['default']['choice']
+    if style!='compact':
+        result.update(authority_ref=question['authority_ref'],first_observed=blocker.get('first_observed'))
+    if style=='detailed':
+        result.update(plan_sha256=state['plan_sha256'],blocker=blocker)
+    return result
