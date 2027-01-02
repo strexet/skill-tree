@@ -58,7 +58,7 @@ class DirectorRunAuditTests(unittest.TestCase):
                  self.area('game', 'game', '.', ['status', 'audit', 'launch'])]
         registration = {'director_id': 'pilot', 'areas': areas}
         self.registry.apply({**registration, 'expected_preview_sha256': self.registry.preview(registration)['preview_sha256']})
-        self.undispatched = self._testMethodName == 'test_status_discovers_undispatched_parent_and_matches_parent_audit'
+        self.undispatched = self._testMethodName=='test_idle_duplicate_needs_fresh_owner_choice' or self._testMethodName == 'test_status_discovers_undispatched_parent_and_matches_parent_audit'
         if self.undispatched:
             profile = patch.object(D, '_inspect_profile', return_value={'kind': 'owned-profile', 'sha256': 'a' * 64})
             profile.start()
@@ -119,7 +119,7 @@ class DirectorRunAuditTests(unittest.TestCase):
     def frozen_plan(self):
         ledger = self.planner.ledger
         request = {'objective_id': self.objective_id, 'expected_current_sha256': None, 'intent': {
-            'owner_ref': 'fixture-owner', 'title': 'Audit one selected child', 'description': 'Keep private evidence. ' + PRIVATE,
+            'owner_ref': 'fixture-owner', 'title': 'Audit one selected child', 'description': getattr(self,'alternate_description','Keep private evidence. ' + PRIVATE),
             'acceptance': [{'id': 'check', 'criterion': 'Match selected check receipts.'}]}}
         reviewed = ledger.preview(request)
         objective = ledger.apply({**request, 'expected_preview_sha256': reviewed['preview_sha256']})['current']
@@ -163,6 +163,70 @@ class DirectorRunAuditTests(unittest.TestCase):
         observed = (self.fixture_generation, self.generation_proof) if generation else None
         with patch.object(AUDIT, '_generation', return_value=observed):
             return self.audit.read(request or self.request)
+
+    def test_idle_duplicate_needs_fresh_owner_choice(self):
+        engine = self.own_runner
+        first = self.director_id
+        owner = dict(actor='petr',reference='owner-start',kind='owner-message')
+        def variant():
+            self.objective_id,self.plan_id = WF.identity('OB'),WF.identity('PL')
+            return dict(director_run_id=WF.identity('DR'),plan_id=self.plan_id,plan_revision=1,
+                        objective_id=self.objective_id,plan_sha256=self.frozen_plan(),
+                        assignment_ids=['snapshot-check'],owner=owner,
+                        authority={'snapshot-check':['launch']},approved_defaults=[])
+        def separate(payload):
+            original = engine._load(first)[2]
+            return dict(payload,separate_from={first:original})
+        second = variant()
+        with self.assertRaisesRegex(ValueError,'equivalent'):
+            engine.start(second)
+        start = separate(second)
+        view = engine.start(start)
+        self.assertEqual(engine.start(start),view)
+        engine.lifecycle('run-cancel',dict(director_run_id=second['director_run_id'],
+                                          expected_run_sha256=view['run_sha256']))
+        third = variant()
+        engine.start(separate(third))
+        key = dict(director_run_id=first)
+        inspect = lambda: engine.duplicates(key)
+        self.assertFalse(inspect()['eligible'])
+        def file(rid):
+            return self.fixture.parent/RUN.run_path(rid)
+        # Reconstruct a legacy completed sibling without a deliberate separation receipt.
+        path = file(third['director_run_id'])
+        row = json.loads(path.read_bytes())
+        row.pop('separate_from')
+        row['phase'] = 'completed'
+        row['assignments']['snapshot-check']['completed'] = dict(kind='task',task_id=self.task)
+        RUN._event(row,'batch-run-completed',phase='completed')
+        path.write_text(WF.dump(row))
+        saved = path.read_bytes()
+        preview = inspect()
+        self.assertTrue(preview['eligible'],preview)
+        self.assertEqual(len(preview['matches']),2)
+        request = dict(**key,owner=owner,expected_preview_sha256=preview['preview_sha256'])
+        path.write_bytes(saved+b' ')
+        with self.assertRaises(ValueError):
+            engine.duplicates(request)
+        path.write_bytes(saved)
+        before = file(first).read_bytes()
+        for change in (dict(dispatches={'start':dict(status='prepared')}),dict(questions={'q':{}})):
+            live = json.loads(before)
+            live['assignments']['snapshot-check'].update(change)
+            file(first).write_text(WF.dump(live))
+            self.assertFalse(inspect()['eligible'])
+            with self.assertRaises(ValueError):
+                engine.duplicates(request)
+        file(first).write_bytes(before)
+        self.alternate_description = 'Completely independent work'
+        different = variant()
+        engine.start(different)
+        self.assertEqual(len(inspect()['matches']),2)
+        result = engine.duplicates(request)
+        self.assertEqual(result['status'],'cancelled')
+        self.assertEqual(engine.duplicates(request),result)
+        self.assertEqual(path.read_bytes(),saved)
+        self.assertNotIn('completed',engine._load(first)[1]['assignments']['snapshot-check'])
 
     def test_status_discovers_undispatched_parent_and_matches_parent_audit(self):
         rid = self.director_id

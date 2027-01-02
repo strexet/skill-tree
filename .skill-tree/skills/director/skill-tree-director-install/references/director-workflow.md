@@ -464,3 +464,9 @@ Preview an installation with `--dry-run` and inspect the context hook path, matc
 The command checks the installed reader hashes before restoring local context. The worker has three seconds within a five-second host timeout. Keep every hold if a timeout, missing profile or route conflict prevents full coverage. Ordinary startup, resume, clear and unsupported events add no context. Fixture checks run the installed command with simulated input. Native execution and host trust remain unverified.
 
 Use `--verify` to check ownership, reader hashes and the exact hook group. Restore any edited group from verified settings before retrying. Reinstalling preserves unrelated settings and the recorded opt-out. Uninstall removes only the owned entry when the last provider destination is removed. Core uses the normal installation journal and guarded rollback. Director records the transition hashes in the workspace descriptor and reconciles the exact settings on retry.
+
+## Inspect repeated objectives
+
+Use `run-duplicates` with the original `director_run_id`. Compare the pinned intent, queues and selected assignments. Inspect changes to validation and dependencies in the matching plans. For intentional separate work, use the new plan and supply `separate_from` on `run-start` with each matching open run ID mapped to the current run digest. Require explicit owner confirmation and retain the original dispatch protections.
+
+For a verified idle predecessor with one later completed match, present the preview to the original owner. Only an explicit decision to cancel that predecessor allows a second `run-duplicates` call with the original ID, the owner message evidence in `owner` and the exact `expected_preview_sha256`. Repeat the same request after interruption. Preserve the completed run and all child outcomes. A changed record, pending dispatch, question or ambiguous match requires another inspection.

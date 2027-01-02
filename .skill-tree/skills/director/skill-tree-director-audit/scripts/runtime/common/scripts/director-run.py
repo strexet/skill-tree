@@ -15,7 +15,7 @@ import sys
 
 DIRECTORY = '.skill-tree/director/runs/'
 PROJECT_PAUSE_COMMANDS = {'workspace-pause-preview','workspace-pause','workspace-pause-status','project-pause', 'project-pause-status', 'project-pause-ack', 'project-resume-preview', 'project-resume'}
-COMMANDS = PROJECT_PAUSE_COMMANDS | {'run-start', 'run-status', 'run-dispatch', 'run-pause', 'run-resume', 'run-cancel', 'run-release-child', 'run-set-workers',
+COMMANDS = PROJECT_PAUSE_COMMANDS | {'run-duplicates', 'run-start', 'run-status', 'run-dispatch', 'run-pause', 'run-resume', 'run-cancel', 'run-release-child', 'run-set-workers',
             'run-complete-assignment', 'run-supervise', 'run-advance-all', 'decide-open', 'decide-answer'}
 EFFECTS = {'intake': 'intake', 'process': 'process', 'start': 'launch'}
 SELECTOR = {'objective_id', 'plan_id', 'plan_revision'}
@@ -606,10 +606,99 @@ class DirectorRun:
                        'Restore registered group ownership')
         D.WF.verify_ready_group(child,dict(area,allowed_effects=['preview','launch']),spec['child']['ready_group'])
 
+    def _equivalents(self, plan, chosen, excluded, *, open_only=False):
+        selected = set(chosen)
+        directory = D._safe_path(self.registry.root, DIRECTORY.rstrip('/'))
+        objective = D._objective_helper()
+        def scope(frozen):
+            assignments = {}
+            for item in frozen['assignments']:
+                if item['id'] in selected:
+                    assignments[item['id']] = [objective._area_identity(item['area']),item['child'],
+                                                sorted(item['effects']),item.get('target_branch')]
+            D._require(assignments.keys()==selected,'Restore the original assignment scope')
+            return assignments
+        matches = {}
+        for path in sorted(directory.glob('dr-*.json')):
+            state,sha = D._read(self.registry.root,DIRECTORY+path.name)
+            rid = state['director_run_id']
+            D._require(run_path(rid)==DIRECTORY+path.name,'Restore the original run path')
+            if rid==excluded or (open_only and state['phase'] in ('completed','cancelled')):
+                continue
+            if selected!=state['assignments'].keys() or plan['director_id']!=state['director_id']:
+                continue
+            other = self._plan_for(state)
+            if (scope(other)!=scope(plan) or objective.pinned_intent(self.registry.root,plan)!=
+                    objective.pinned_intent(self.registry.root,other)):
+                continue
+            matches[rid] = dict(phase=state['phase'],sha256=sha,plan_sha256=state['plan_sha256'],
+                                assignments_changed=other['assignments']!=plan['assignments'])
+        return matches
+
+    def _idle_duplicate(self,state,plan,matches):
+        current = [key for key,v in matches.items() if v['phase']!='cancelled']
+        if (len(current)!=1 or matches[current[0]]['phase']!='completed' or state['phase']!='running'
+                or state.get('separate_from') or 'implement_all' in state or state.get('supervision')
+                or [row['event'] for row in state['timeline']]!=['run-started']
+                or any(row.get('blocker') or row['dispatches'] or row['questions'] or row.get('completed')
+                       for row in state['assignments'].values())):
+            return False
+        _,other,sha = self._load(current[0])
+        if (matches[current[0]]['sha256']!=sha or other.get('separate_from') or not _assignments_complete(other)
+                or _deadline(state['timeline'][0]['recorded_at'])>=_deadline(other['timeline'][0]['recorded_at'])):
+            return False
+        registry,bindings,_ = self.registry._load()
+        objective = D._objective_helper()
+        dispatch = D.WF.director_dispatch_helper()
+        for item in plan['assignments']:
+            if item['id'] not in state['assignments']:
+                continue
+            area = item['area']
+            if objective._area_identity(registry['areas'][area['id']])!=objective._area_identity(area):
+                return False
+            root = objective._child_root(registry,bindings,area['id'])
+            child = D.WF.Store(root,neutral=True)
+            dispatch._require_read_handoff(child)
+            for operation in dispatch.OPERATIONS:
+                identity,key = dispatch.envelope(operation,self._envelope(state,item))
+                _,intent,_ = dispatch._intent(self.store,identity,key)
+                _,receipt = dispatch._receipt(child,identity,key)
+                if any(row and row['plan_sha256']!=other['plan_sha256'] for row in (intent,receipt)):
+                    return False
+            dispatch._require_read_handoff(child)
+        return True
+
+    def duplicates(self,payload):
+        """Preview equivalent work. Only an exact owner decision retires an idle predecessor."""
+        apply = 'expected_preview_sha256' in payload
+        D._object(payload,{'director_run_id'} | ({'owner','expected_preview_sha256'} if apply else set()))
+        def inspect():
+            relative,state,sha = self._load(payload['director_run_id'])
+            decision = D._digest(payload)
+            if apply and state['phase']=='cancelled' and state['timeline'][-1].get('duplicate_decision')==decision:
+                return dict(status='cancelled',run_sha256=sha)
+            plan = self._plan_for(state)
+            matches = self._equivalents(plan,state['assignments'],state['director_run_id'])
+            view = dict(director_run_id=state['director_run_id'],run_sha256=sha,matches=matches,
+                        eligible=self._idle_duplicate(state,plan,matches))
+            if not apply:
+                return dict(view,preview_sha256=D._digest(view))
+            D._require(view['eligible'] and payload['expected_preview_sha256']==D._digest(view)
+                       and _host_owner(payload['owner'])['kind']=='owner-message'
+                       and payload['owner']['actor']==state['owner']['actor'],'Refresh the exact idle duplicate decision')
+            state['phase'] = 'cancelled'
+            _event(state,'run-cancelled',phase='cancelled',duplicate_decision=decision,owner=payload['owner'],
+                   preview_sha256=payload['expected_preview_sha256'])
+            return dict(status='cancelled',run_sha256=self._write(relative,state,sha))
+        if not apply:
+            return inspect()
+        with self.store.lock(local_delivery=dict(kind='run-cancel',sha256=D._digest(payload))):
+            return inspect()
+
     def start(self, payload):
         D._require(not D.WS.update_request(self.store.root), 'A coordinated update is waiting for Director checkpoints')
         D._object(payload, SELECTOR | {'director_run_id', 'plan_sha256', 'assignment_ids', 'owner', 'authority',
-                                      'approved_defaults'}, {'bot_checks', 'release_assignments', 'process_spec_sha256', 'supervision', 'implement_all', 'delivery'})
+                                      'approved_defaults'}, {'bot_checks', 'release_assignments', 'process_spec_sha256', 'supervision', 'implement_all', 'delivery', 'separate_from'})
         owner = _host_owner(payload['owner'])
         supervision = payload.get('supervision')
         if 'supervision' in payload:
@@ -717,12 +806,19 @@ class DirectorRun:
                 D._require(record['plan_sha256'] != payload['plan_sha256']
                            or not set(chosen).intersection(record['assignments']),
                            'A selected assignment already owns a Director run for this plan')
+            duplicate = self._equivalents(plan,chosen,payload['director_run_id'],open_only=True)
+            prior = {key:row['sha256'] for key,row in duplicate.items()}
+            if prior or 'separate_from' in payload:
+                D._require(prior and owner['kind']=='owner-message' and payload.get('separate_from')==prior,
+                           'Inspect equivalent Director runs and explicitly confirm separate work '+', '.join(prior))
             state = {**_object_identity(payload), 'schema': 1, 'phase': 'running', 'owner': owner,
                      'director_run_id': payload['director_run_id'], 'director_id': plan['director_id'],
                      'plan_sha256': payload['plan_sha256'], 'authority': authority, 'approved_defaults': defaults,
                      'process_spec_sha256': process_specs,
                      'assignments': {aid: {'dispatches': {}, 'questions': {}, 'blocker': None} for aid in chosen},
                      'start_sha256': operation['sha256']}
+            if prior:
+                state['separate_from'] = prior
             if bot_checks:
                 state['bot_checks'] = deepcopy(bot_checks)
             if release:
@@ -3526,7 +3622,7 @@ def run(registry, planner, command, payload, *, compact_receipts=None):
         return engine.questions(payload)
     if command == 'run-status':
         return engine.status(payload, compact_receipts=compact_receipts)
-    methods = {'update-reconcile': engine.reconcile_completed, 'run-start': engine.start, 'run-dispatch': engine.dispatch, 'run-release-child': engine.release_child,
+    methods = {'run-duplicates':engine.duplicates, 'update-reconcile': engine.reconcile_completed, 'run-start': engine.start, 'run-dispatch': engine.dispatch, 'run-release-child': engine.release_child,
                'run-set-workers': engine.set_workers, 'verify-intake': engine.verify_intake,
                'run-complete-assignment': engine.complete_assignment, 'run-supervise': engine.supervise,
                'run-advance-all': engine.advance_all,
