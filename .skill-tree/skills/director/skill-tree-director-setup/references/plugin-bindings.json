@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "cb7e5cccea2c9077db52061baa8047d824bde94b54049dacc4ee6fc2c9a0cf61",
+  "identity": "92500ea91cde7e165a4a30e90d90a106523be94a1cba82b72388be1950abdd70",
   "operation": "skill-tree-director-setup",
   "operations": {
     "skill-tree-2d": {
@@ -3879,7 +3879,7 @@
     "scripts/runtime/common/scripts/director-handoff.py": "73746f063f2c00a94d64ebed9307d736cddcf9d9b232005edb38c680bc6c5bd6",
     "scripts/runtime/common/scripts/director-maintenance.py": "8eb04857cb27101bcf2a2f0a7a6f477f8226ca2479583270cbf024ee60131423",
     "scripts/runtime/common/scripts/director-objectives.py": "18a0e664d1eb9074983a22abf27ecb4076d2bd1b3d24ed6cac5ace41f459f373",
-    "scripts/runtime/common/scripts/director-package-update.py": "d83695bbd72a1902532624c2b72292b2648a38188f852554c95fd96bbad11795",
+    "scripts/runtime/common/scripts/director-package-update.py": "31ba19c2b1607d624ef4d97f2f7de5ad93ebd2546fa1e6ca12066089b2310b44",
     "scripts/runtime/common/scripts/director-plan-adapters.py": "a12390928fcaea50fd4433f5a582b4ca5534f3ca063f3913fcf47aa8d8f67320",
     "scripts/runtime/common/scripts/director-plans.py": "a7a10d9662c66dd15a3c5d9166106fdbba2b81783dfd0c19e780680c5f979a89",
     "scripts/runtime/common/scripts/director-project-routing.py": "c5d52a407cbce2c1921371c80c986e6a418f25b498c4b734aab6b4b747e7e1da",
@@ -3903,7 +3903,7 @@
     "scripts/runtime/common/scripts/run-workspaces.py": "86ad44732ce397b8f3b779103c3222f5f4434227083e34ed10f087236801181b",
     "scripts/runtime/common/scripts/setup-operation-receipts.py": "82225c0da2a672774fb1cd8e1ecba4f91afbdcbf61a2157fa10385a27d73032e",
     "scripts/runtime/common/scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
-    "scripts/runtime/common/scripts/update-coordination.py": "18d086e0333cf2ab6175244190a075d79ba84411c8377e9e4593830440de6b6e",
+    "scripts/runtime/common/scripts/update-coordination.py": "7904499881f9af69b0bec3842efc7926f6a8a29b0d78ac36f8ff8d095247df05",
     "scripts/runtime/common/scripts/validate-document-rules.py": "a0013d69b2908ffbe7e8187285105fd1ddb2acccb234925edb893e87b1512472",
     "scripts/runtime/common/scripts/validate-future-document.py": "54647bb7dc7b7ec670d29a2f395b3bee53b90ff37bc646ce5d3aa98d562518d5",
     "scripts/runtime/common/scripts/validate-repository-documentation.py": "3b25db90b0e57c8433c5bc30d6f22066374f0dbedb06610df011a2f82268b0aa",

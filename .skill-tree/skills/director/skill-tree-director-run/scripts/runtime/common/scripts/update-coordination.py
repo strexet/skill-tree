@@ -259,6 +259,74 @@ def classify(state, wf, *, directors=(), publications=(), hooks=()):
                 holds=sorted(holds), historical=sorted(historical), candidates=sorted(candidates))
 
 
+def project_proof(root, wf, record, state_hash):
+    """Only locally verifiable, acknowledged participants can replace an update wait."""
+    ws = wf.workspaces
+    def matches(row, fields):
+        request = {key:row[key] for key in fields}
+        return hashlib.sha256(wf.dump(request).encode()).hexdigest()==row['request_sha256']
+
+    def participants(snapshot):
+        return {key:row['checkpoint'] for group in ('runs','workers','publications')
+                for key,row in snapshot[group].items()}
+
+    if (record['phase']!='held' or not matches(record,('project_id','queue_id','repo_id','generation',
+            'owner','reason','release_actor','release_condition')) or ws.canonical(root)!=root
+            or record['repo_id']!=ws.repo_id(root) or (ws.runtime(root) or {}).get('queue_id')!=record['queue_id']):
+        return None
+    original = record['snapshot']
+    live = project_snapshot(wf.Store(root,neutral=True),wf)
+    current = participants(live)
+    if (original['queue_id']!=record['queue_id'] or live['queue_id']!=record['queue_id']
+            or live['state_sha256']!=state_hash or live['in_flight'] or record['pending']!=participants(original)
+            or record['pending'].keys()-current.keys()-live['terminal'].keys()):
+        return None
+    for key,checkpoint in current.items():
+        ack = record['acknowledgements'].get(key)
+        actor = live['workers'].get(key,{}).get('actor')
+        if (not ack or ack['participant']!=key or ack['generation']!=record['generation']
+                or ack['checkpoint']!=checkpoint or (actor and actor!=ack['actor'])
+                or not all(re.fullmatch('[a-z][a-z0-9]*(?:-[a-z0-9]+)*',ack[k]) for k in ('actor','reference'))
+                or not matches(ack,('generation','participant','checkpoint','actor','reference'))):
+            return None
+    return current
+
+
+def include_project_pause(root,wf,result,files,read):
+    ws = wf.workspaces
+    pause = ws.pause_record(root)
+    if not pause or pause['phase']=='released':
+        return
+    path = ws.pause_file(root,pause['generation'])
+    proof = None
+    if read(path)==pause:
+        try:
+            proof = project_proof(root,wf,pause,files.get('.skill-tree/documents/future.json'))
+        except (ValueError,KeyError,TypeError,AttributeError,OSError):
+            pass
+    if proof is None or ws.pause_record(root)!=pause:
+        result['holds'].append('Verify project pause generation '+str(pause['generation']))
+        result['safe'] = False
+        return
+    for key,kind in list(result['active'].items()):
+        if kind in ('core','review') and key in proof:
+            result['paused'][key] = 'project'
+            del result['active'][key]
+    result['candidates'] = sorted(set(result['candidates']).intersection(result['active']))
+    result['safe'] = not (result['active'] or result['holds'])
+    result['project_pause'] = dict(generation=pause['generation'],sha256=files[str(path.relative_to(root))])
+
+
+def verify_project_pause(root,wf,marker):
+    proof = marker.get('project_pause')
+    if proof:
+        ws = wf.workspaces
+        pause = ws.pause_record(root)
+        if (not pause or pause['phase']!='held' or pause['generation']!=proof['generation']
+                or wf.file_hash(ws.pause_file(root,pause['generation']))!=proof['sha256']):
+            raise ValueError('The acknowledged project pause changed')
+
+
 def activity(root, wf):
     root = Path(root)
     files = {}
@@ -280,6 +348,7 @@ def activity(root, wf):
     state = read(path) if path.exists() or path.is_symlink() else {}
     result = classify(state, wf, directors=entries('director/runs', ''), publications=entries('history/publications', 'pub-'),
                       hooks=[row for _, row in entries('invocations', '')])
+    include_project_pause(root,wf,result,files,read)
     for rel in ('.writer-lock', '.transaction.json', 'installation/.install-lock', 'installation/.journal.json',
                 'installation/.plugin-journal.json'):
         path = root/'.skill-tree'/rel
@@ -303,6 +372,8 @@ def signal(root, wf, operation, scope):
     view = activity(root, wf)
     marker = dict(schema=1, phase='draining', operation_id=operation, root=str(root), token=secrets.token_hex(32),
                   scope=scope, active=view['active'], paused=view['paused'])
+    if view.get('project_pause'):
+        marker['project_pause'] = view['project_pause']
     try:
         ws.atomic(path, marker, exclusive=True)
     except FileExistsError as exc:
@@ -313,7 +384,7 @@ def signal(root, wf, operation, scope):
 def owned(root, wf, marker):
     request = wf.workspaces.update_request(root)
     if not request or any(marker.get(k) != request.get(k) for k in
-            ('root', 'token', 'scope', 'operation_id', 'paused', 'active')):
+            ('root', 'token', 'scope', 'operation_id', 'paused', 'active', 'project_pause')):
         raise ValueError('The original update checkpoint changed')
     return request
 
@@ -345,6 +416,8 @@ def checkpoint(root, wf, marker, *, static=None):
     ws = wf.workspaces
     request = owned(root, wf, marker)
     view = activity(root, wf)
+    if view.get('project_pause')!=marker.get('project_pause'):
+        raise ValueError('Refresh the original project pause checkpoint')
     prior = request['phase'] == 'sealed'
     if prior and request['checkpoint'] != view['checkpoint']:
         raise ValueError('The sealed update state changed')
