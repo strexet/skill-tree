@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.0 (2027-01-02)
+
+- Director can preview and pause registered projects and parent runs before a restart. A fresh status check identifies missing acknowledgements and changes to the workspace.
+- Controlled updates recognize verified project checkpoints and retain earlier pauses. Waiting reports distinguish active work, pending delivery, conflicting validation records and checkout changes.
+- Director checks for equivalent starts across plans. An owner can inspect a duplicate and cancel a verified idle predecessor while preserving the completed run.
+- Source repair intake from Director requires the approved route and checks it again inside the child writer.
+- Managed Implement All children can publish and merge under the later owner order with a merge commit. Owner status shows their review links.
+- Explicit relocation can restore a missing Claude compact hook when the installer owns the entire settings file. A new run worktree can be admitted without that ignored file after the same proof, without writing settings. Ordinary verification stays read-only.
+
 ## 1.3.0 (2027-01-02)
 
 - Director can pause a project at a safe checkpoint, show the conditions for resuming and reconcile work before it continues. The owner view lists stalled work, pending decisions and pull requests ready for review.
