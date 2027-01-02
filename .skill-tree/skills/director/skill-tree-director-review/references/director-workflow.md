@@ -50,6 +50,12 @@ Status retains the accepted revision and any advisory warning. Use `reporting_no
 
 After `run-pause`, inspect `run-status` for each remaining executor and the matching `resume_plan`. Review the current checkpoints, including launches awaiting confirmation. For `run-resume` pass the exact approved mapping of assignment IDs to reviewed proposals as `executor_plans` with the current run digest. A changed checkpoint requires a new review. A resumed executor keeps the original launch receipt. A queue-only assignment has no executor proposal. An explicit direct Core request remains separate.
 
+## Workspace restart
+
+For a request to stop all work before a reboot, open the workspace menu and use the installed Director Run entry. Request `workspace-pause-preview` with an empty object. Check every registered project, linked branch and HEAD, prior pause and open parent. An unavailable queue blocks confirmation. For `workspace-pause`, supply a stable `request_id`, the preview digest as `expected_scope`, owner evidence, reason, release_actor and release_condition. Retry the identical request after interruption. Preserve earlier holds.
+
+Inspect `workspace-pause-status` with the original request_id. Resolve each pending participant through the original project acknowledgement or outstanding operation. Report only the observed branch and commit. Require fresh `checkpointed` coverage and separate confirmation of any external processes before declaring restart readiness. A note or a quiet process list provides no checkpoint. Use separate owner grants and the ordinary project and parent resume procedures after restart.
+
 ## Project pause boundaries
 
 A project pause belongs to one canonical repository and queue. A requested generation already prevents new launches, including linked worktrees. A held generation records the queue snapshot, run checkpoints, workers, resources, blockers and publication operations. A pending acknowledgement or unresolved effect means work may still be in flight. Inspect the original receipt before reporting a confirmed checkpoint.

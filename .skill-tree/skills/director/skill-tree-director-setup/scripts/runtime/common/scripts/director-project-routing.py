@@ -351,6 +351,12 @@ def recommend_request(D, workspace, products, core, request):
     def prerequisite(code, **details):
         return {**summary, **details, 'status': 'prerequisite', 'limitations': [code]}
 
+    if selected is None and not references and re.fullmatch(
+            r'(?:need to restart the computer[ ,.-]+pause the work|pause (?:all work|the workspace)(?: for (?:a )?restart)?'
+            r'|(?:поставь|поставить) (?:всю работу|все проекты) на паузу(?: перед перезагрузкой)?)[.!]?',
+            text.strip().casefold()):
+        return dict(summary,matched_intents=['workspace-pause'],confidence='explicit',
+                    candidate_operation='skill-tree-director-run',command='workspace-pause-preview')
     if selected is None or not any(project['id'] == selected for project in products):
         return prerequisite('exact-registered-project-required',
                             unresolved_choices=[{'project_id': project['id']} for project in products

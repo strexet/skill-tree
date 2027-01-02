@@ -33,7 +33,7 @@ def main():
             raise ValueError('Use the installed Director status operation for owner status')
         if sys.argv[1:2]==['questions'] and operation!='skill-tree-director-decide':
             raise ValueError('Use the installed Director decision operation for questions')
-        if (sys.argv[1:2] and sys.argv[1].startswith(('project-pause','project-resume'))
+        if (sys.argv[1:2] and sys.argv[1].startswith(('project-pause','project-resume','workspace-pause'))
                 and operation != 'skill-tree-director-run'):
             raise ValueError('Use the installed Director run operation for project pauses')
         helpers = {'skill-tree-director-review': 'director-handoff.py', 'skill-tree-director-audit': 'director-audit.py'}

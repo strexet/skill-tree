@@ -14,7 +14,7 @@ import sys
 
 
 DIRECTORY = '.skill-tree/director/runs/'
-PROJECT_PAUSE_COMMANDS = {'project-pause', 'project-pause-status', 'project-pause-ack', 'project-resume-preview', 'project-resume'}
+PROJECT_PAUSE_COMMANDS = {'workspace-pause-preview','workspace-pause','workspace-pause-status','project-pause', 'project-pause-status', 'project-pause-ack', 'project-resume-preview', 'project-resume'}
 COMMANDS = PROJECT_PAUSE_COMMANDS | {'run-start', 'run-status', 'run-dispatch', 'run-pause', 'run-resume', 'run-cancel', 'run-release-child', 'run-set-workers',
             'run-complete-assignment', 'run-supervise', 'run-advance-all', 'decide-open', 'decide-answer'}
 EFFECTS = {'intake': 'intake', 'process': 'process', 'start': 'launch'}
@@ -315,6 +315,140 @@ def _continuation(store, route, record, agents, observations, binding, parents):
                 changes=sorted(key for key in current if current[key]!=original.get(key)),
                 dispatched=False)
     return dict(plan,plan_sha256=D._digest(plan),duration_seconds=_pause_duration(record))
+
+
+WORKSPACE_PAUSES = {'workspace-pause-preview','workspace-pause','workspace-pause-status'}
+
+
+def _restart_heads(store):
+    state = store.load()['run_registry']
+    locator = D.WS.runtime(store.root)
+    heads = {'canonical':D.WS.checked_out_branch(store.root)}
+    for rid,run in state['runs'].items():
+        if run.get('finished_at') and D.WS.delivery_finished(run):
+            continue
+        if not run.get('workspace'):
+            continue
+        path = Path(locator['worktrees'][rid])
+        D._require(D.WS.canonical(path)==store.root,'Verify linked checkout ownership')
+        branch = D.WS.checked_out_branch(path)
+        D._require(branch['ref']=='refs/heads/'+run['workspace']['branch'],'Reconcile the registered branch')
+        heads[rid] = branch
+    return heads
+
+
+def _restart_scope(registry):
+    catalog,_,revision = registry._load()
+    projects,parents,unknown = {},{},[]
+    for key,area in sorted(catalog['areas'].items()):
+        if area['scope']!='.' or area['role']=='source-maintenance':
+            continue
+        try:
+            store,route = registry.pause_scope(key)
+            prior = D.WS.pause_record(store.root)
+            held = prior and prior['phase']!='released'
+            projects[key] = dict(route=route,heads=_restart_heads(store),
+                                 generation=prior['generation'] if held else (prior or {}).get('generation',0)+1,
+                                 prior=prior['request_sha256'] if held else None)
+        except (ValueError,OSError,TimeoutExpired,KeyError):
+            unknown.append(key)
+    for path in sorted(D._safe_path(registry.root,DIRECTORY.rstrip('/')).glob('dr-*.json')):
+        row,sha = D._read(registry.root,DIRECTORY+path.name)
+        rid = row['director_run_id']
+        D._require(run_path(rid)==DIRECTORY+path.name,'Restore the original parent identity')
+        if row['phase'] not in ('completed','cancelled'):
+            parents[rid] = dict(phase=row['phase'],sha256=sha)
+    return dict(binding=D._digest([catalog,revision]),projects=projects,parents=parents,unknown=unknown)
+
+
+def _restart_status(engine, plan, grant):
+    reg = engine.registry
+    observed = _restart_scope(reg)
+    pending = list(observed['unknown'])
+    details = {}
+    if (observed['binding']!=plan['binding'] or observed['parents'].keys()!=plan['parents'].keys()
+            or observed['projects'].keys()!=plan['projects'].keys()):
+        pending.append('workspace-changed')
+    for rid in plan['parents']:
+        _,row,_ = engine._load(rid)
+        if row['phase']!='paused' or any(op.get('status') in ('prepared','invoking')
+                for item in row['assignments'].values() for op in item['dispatches'].values()):
+            pending.append(rid)
+        for key,unit in row.get('supervision',{}).get('units',{}).items():
+            if unit['attempts'][str(unit['current_generation'])]['status'] in SUPERVISED_LIVE:
+                pending.append(rid+'/'+key)
+    for name,item in plan['projects'].items():
+        current = observed['projects'].get(name)
+        if not current:
+            pending.append(name)
+            continue
+        expected = item['prior'] or D._digest(dict(**item['route'],generation=item['generation'],**grant))
+        store,route = reg.pause_scope(name)
+        record = D.WS.project_pause(store.root)
+        if (not record or record['phase']!='held' or route!=item['route'] or current['heads']!=item['heads']
+                or record['generation']!=item['generation'] or record['request_sha256']!=expected):
+            pending.append(name)
+            continue
+        snapshot = project_checkpoint(store,reg.pause_agents(route['queue_id']))
+        result = pause_status(record,snapshot)
+        details[name] = dict(result,heads=current['heads'],generation=item['generation'])
+        if (result['status']!='checkpointed' or any(holder not in snapshot['runs']
+                for holder in snapshot['claims'].values()) or store.root.joinpath('.skill-tree/.writer-lock').exists()
+                or D.WS.project_pause(store.root)!=record):
+            pending.append(name)
+    if _restart_scope(reg)!=observed:
+        pending.append('evidence-changed')
+    return dict(status='pending' if pending else 'checkpointed',pending=sorted(set(pending)),projects=details,
+                parents=observed['parents'],scope_sha256=D._digest(plan))
+
+
+def workspace_pause(engine,command,payload):
+    """Keep immutable intent outside child locks and derive readiness from fresh evidence."""
+    reg = engine.registry
+    if command=='workspace-pause-preview':
+        D._object(payload,set())
+        plan = _restart_scope(reg)
+        return dict(scope=plan,scope_sha256=D._digest(plan),status='preview')
+    apply = command=='workspace-pause'
+    fields = {'owner','reason','release_actor','release_condition'}
+    D._object(payload,{'request_id'} | (fields | {'expected_scope'} if apply else set()))
+    D._require(D._token(payload['request_id']),'Select a workspace pause request')
+    rel = '.skill-tree/artifacts/workspace-pauses/'+D._digest(payload['request_id'])+'.json'
+    saved,_ = D._read(reg.root,rel)
+    if apply and not saved:
+        _host_owner(payload['owner'])
+        D._require(D._token(payload['release_actor']) and all(_supervision_text(payload[k])
+                   and len(payload[k])<=512 for k in ('reason','release_condition')),'Specify pause and release terms')
+        scope = _restart_scope(reg)
+        D._require(scope['projects'] and not scope['unknown'] and D._digest(scope)==payload['expected_scope'],
+                   'Refresh the complete workspace pause preview')
+        with reg.store.lock(local_delivery={'kind':command,'sha256':D._digest(payload)}):
+            if not D._read(reg.root,rel)[0]:
+                D.WS.atomic(D._safe_path(reg.root,rel),dict(request=payload,scope=scope),exclusive=True)
+        saved,_ = D._read(reg.root,rel)
+    D._require(saved and saved['request']['request_id']==payload['request_id'] and
+               D._digest(saved['scope'])==saved['request']['expected_scope'] and (not apply or saved['request']==payload),
+               'Restore the exact workspace pause request')
+    plan = saved['scope']
+    grant = {k:saved['request'][k] for k in fields}
+    if apply:
+        current = _restart_scope(reg)
+        D._require(current['binding']==plan['binding'] and not current['unknown'],'Review changed workspace registration')
+        for rid,item in plan['parents'].items():
+            if current['parents'].get(rid)==item and item['phase']=='running':
+                engine.lifecycle('run-pause',dict(director_run_id=rid,expected_run_sha256=item['sha256']))
+        for key,item in plan['projects'].items():
+            if item['prior']:
+                continue
+            store,route = reg.pause_scope(key)
+            D._require(route==item['route'],'Recheck the original project route')
+            request = dict(**route,generation=item['generation'],**grant)
+            prior = D.WS.pause_record(store.root)
+            if prior and prior['generation']>=item['generation']:
+                if prior['phase']!='requested' or prior['request_sha256']!=D._digest(request):
+                    continue
+            project_action(reg,'project-pause',request)
+    return _restart_status(engine,plan,grant)
 
 
 def project_action(registry, command, payload):
@@ -3329,7 +3463,7 @@ class DirectorRun:
 
 def run(registry, planner, command, payload, *, compact_receipts=None):
     """Production bindings reuse registered plan and canonical owner sources."""
-    if command in PROJECT_PAUSE_COMMANDS:
+    if command in PROJECT_PAUSE_COMMANDS - WORKSPACE_PAUSES:
         return project_action(registry,command,payload)
     source_adapter = D.WF.owned_module('director_plan_runtime', Path(__file__).with_name('director-plan-adapters.py'))
     handoff_adapter = D.WF.owned_module('director_handoff_runtime', Path(__file__).with_name('director-handoff.py'))
@@ -3382,6 +3516,8 @@ def run(registry, planner, command, payload, *, compact_receipts=None):
     engine = DirectorRun(registry, planner.frozen, check_area, check_current, verify_pin, handoffs.superseded_assignments)
     if command == 'observe-launches':
         return engine.observe_launches(payload)
+    if command in WORKSPACE_PAUSES:
+        return workspace_pause(engine,command,payload)
     if command == 'managed-selection':
         child = D.WF.Store(Path(payload['checkout']), neutral=True)
         target = _managed_target(child.root, payload.get('target_branch'))
