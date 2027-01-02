@@ -3,6 +3,7 @@ import hashlib
 import importlib.util
 import json
 from pathlib import Path
+import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -222,6 +223,36 @@ class WhatsNextTests(unittest.TestCase):
             self.assertIsNone(paused['projects'][0]['next'])
             self.assertEqual(paused['projects'][0]['state'],'paused')
         self.assertEqual(original,self.snapshot())
+        # A managed child is authorized only with its retained publication, as in the PR operation guard.
+        pid = 'a'*32
+        relative = f'.skill-tree/history/publications/pub-{pid}.json'
+        record = dict(publication_id=pid,identity=dict(target_branch='develop'))
+        publication = root/relative
+        publication.parent.mkdir(parents=True,exist_ok=True)
+        publication.write_text(json.dumps(record))
+        rid = workflow.identity('WR')
+        run = dict(id=rid,director_route={},delivery=dict(status='pr-ready',publication=relative))
+        load = director.WF.Store.load
+        def with_ready_child(store,*args,**options):
+            state = load(store,*args,**options)
+            if sys._getframe(1).f_code.co_name=='owner_status':
+                state['run_registry']['runs'][rid] = run
+            return state
+        owned = director.WF.owned_module
+        review = SimpleNamespace(owner_review=lambda *args,**options: dict(url='https://example.invalid/pull/1'))
+        guarded = []
+        def guard(source,current,action,**options):
+            guarded.append((current['id'],action,options))
+            if not options.get('publication'):
+                raise ValueError('Director route skill, task scope or grant changed')
+        with patch.object(director.WF.Store,"load",with_ready_child), \
+             patch.object(director.WF,'owned_module',lambda name,path: review if name=='director_owner_review' else owned(name,path)), \
+             patch.object(director,'owner_source',lambda root,current: None), \
+             patch.object(director.WF,'guard_director_route',guard):
+            ready = director.owner_status(service,dict(observations={rid:{}}))
+        self.assertEqual(guarded,[(rid,'publish',dict(target='develop',publication=record))])
+        self.assertEqual([item['url'] for item in ready['owner_actions']['reviews']],['https://example.invalid/pull/1'])
+        self.assertNotIn('pr-evidence-project',ready['gaps'])
 
     def test_owner_status_shares_next_order_and_separates_responsibility(self):
         leaf = self.add('Low priority prerequisite',5)

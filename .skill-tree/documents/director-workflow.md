@@ -20,6 +20,12 @@ Status retains the accepted revision and any advisory warning. Use `reporting_no
 
 After `run-pause`, inspect `run-status` for each remaining executor and the matching `resume_plan`. Review the current checkpoints, including launches awaiting confirmation. For `run-resume` pass the exact approved mapping of assignment IDs to reviewed proposals as `executor_plans` with the current run digest. A changed checkpoint requires a new review. A resumed executor keeps the original launch receipt. A queue-only assignment has no executor proposal. An explicit direct Core request remains separate.
 
+## Workspace restart
+
+For a request to stop all work before a reboot, open the workspace menu and use the installed Director Run entry. Request `workspace-pause-preview` with an empty object. Check every registered project, linked branch and HEAD, prior pause and open parent. An unavailable queue blocks confirmation. For `workspace-pause`, supply a stable `request_id`, the preview digest as `expected_scope`, owner evidence, reason, release_actor and release_condition. Retry the identical request after interruption. Preserve earlier holds.
+
+Inspect `workspace-pause-status` with the original request_id. Resolve each pending participant through the original project acknowledgement or outstanding operation. Report only the observed branch and commit. Require fresh `checkpointed` coverage and separate confirmation of any external processes before declaring restart readiness. A note or a quiet process list provides no checkpoint. Use separate owner grants and the ordinary project and parent resume procedures after restart.
+
 ## Project pause boundaries
 
 A project pause belongs to one canonical repository and queue. A requested generation already prevents new launches, including linked worktrees. A held generation records the queue snapshot, run checkpoints, workers, resources, blockers and publication operations. A pending acknowledgement or unresolved effect means work may still be in flight. Inspect the original receipt before reporting a confirmed checkpoint.
@@ -441,3 +447,9 @@ Preview an installation with `--dry-run` and inspect the context hook path, matc
 The command checks the installed reader hashes before restoring local context. The worker has three seconds within a five-second host timeout. Keep every hold if a timeout, missing profile or route conflict prevents full coverage. Ordinary startup, resume, clear and unsupported events add no context. Fixture checks run the installed command with simulated input. Native execution and host trust remain unverified.
 
 Use `--verify` to check ownership, reader hashes and the exact hook group. Restore any edited group from verified settings before retrying. Reinstalling preserves unrelated settings and the recorded opt-out. Uninstall removes only the owned entry when the last provider destination is removed. Core uses the normal installation journal and guarded rollback. Director records the transition hashes in the workspace descriptor and reconciles the exact settings on retry.
+
+## Inspect repeated objectives
+
+Use `run-duplicates` with the original `director_run_id`. Compare the pinned intent, queues and selected assignments. Inspect changes to validation and dependencies in the matching plans. For intentional separate work, use the new plan and supply `separate_from` on `run-start` with each matching open run ID mapped to the current run digest. Require explicit owner confirmation and retain the original dispatch protections.
+
+For a verified idle predecessor with one later completed match, present the preview to the original owner. Only an explicit decision to cancel that predecessor allows a second `run-duplicates` call with the original ID, the owner message evidence in `owner` and the exact `expected_preview_sha256`. Repeat the same request after interruption. Preserve the completed run and all child outcomes. A changed record, pending dispatch, question or ambiguous match requires another inspection.

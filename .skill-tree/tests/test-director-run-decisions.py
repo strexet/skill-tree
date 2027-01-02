@@ -152,6 +152,74 @@ class RunDecisionTests(unittest.TestCase):
         self.assertNotIn(self.task_id,self.child().load()['run_registry']['claims'])
         self.assertEqual(WF.select(WF.parse(self.child().text()),self.task_id)['id'],self.task_id)
 
+    def test_workspace_restart_covers_registered_projects_and_undispatched_parent(self):
+        self.start_parent()
+        other, queue = self.fixture.fixture('other')
+        stores = {'art':self.child(), 'other':self.fixture.child(other)}
+        first = RUN.pause_project(stores['art'],self.project_pause())
+        def scope(key):
+            store = stores[key]
+            return store,dict(project_id=key,queue_id=store.load()['run_registry']['queue_id'],repo_id=WS.repo_id(store.root))
+        registry = dict(areas={k:dict(scope='.',role='project') for k in stores})
+        with patch.object(self.registry,'_load',return_value=(registry,{},{})), patch.object(self.registry,'pause_scope',side_effect=scope):
+            preview = RUN.workspace_pause(self.run,'workspace-pause-preview',{})
+            request = dict(request_id='restart-test',expected_scope=preview['scope_sha256'],
+                           owner=self.launch['owner'],reason='Reboot',release_actor='petr',release_condition='Owner confirms')
+            with patch.object(RUN,'pause_project',side_effect=InterruptedError('interrupted')):
+                with self.assertRaises(InterruptedError):
+                    RUN.workspace_pause(self.run,'workspace-pause',request)
+            self.assertEqual(WS.project_pause(self.fixture.root),first)
+            result = RUN.workspace_pause(self.run,'workspace-pause',request)
+            self.assertEqual(result['status'],'checkpointed',result)
+            self.assertEqual(self.run._load(self.parent_id)[1]['phase'],'paused')
+            self.assertEqual(WS.project_pause(self.fixture.root),first)
+            self.assertEqual(WS.project_pause(other)['generation'],1)
+            status = lambda: RUN.workspace_pause(self.run,'workspace-pause-status',dict(request_id='restart-test'))
+            self.assertEqual(status()['status'],'checkpointed')
+            for marker in ('installation/.install-lock','installation/.journal.json','.transaction.json'):
+                path = other/'.skill-tree'/marker
+                path.parent.mkdir(parents=True,exist_ok=True)
+                path.write_text('{}')
+                try:
+                    with self.subTest(marker=marker):
+                        self.assertEqual(status()['status'],'pending')
+                finally:
+                    path.unlink()
+            parent_path = self.registry.root/RUN.run_path(self.parent_id)
+            before = parent_path.read_bytes()
+            earlier = RUN.workspace_pause(self.run,'workspace-pause-preview',{})
+            repeat = dict(request,request_id='paused-already',expected_scope=earlier['scope_sha256'])
+            self.assertEqual(RUN.workspace_pause(self.run,'workspace-pause',repeat)['status'],'checkpointed')
+            parent = self.run._load(self.parent_id)[1]
+            RUN._event(parent,'run-resumed',phase='running')
+            RUN._event(parent,'run-paused',phase='paused')
+            parent_path.write_text(WF.dump(parent))
+            for key in ('paused-already','restart-test'):
+                with self.subTest(stale=key):
+                    self.assertEqual(RUN.workspace_pause(self.run,'workspace-pause-status',dict(request_id=key))['status'],'pending')
+            parent_path.write_bytes(before)
+            self.assertEqual(status()['status'],'checkpointed')
+            with self.assertRaises(ValueError):
+                RUN.workspace_pause(self.run,'workspace-pause',dict(request,reason='Other'))
+            snapshot = RUN.project_checkpoint(stores['art'])
+            for field,value in [('in_flight',{'pub/merge':'provider'}),('workers',{'actor':dict(checkpoint='a'*64)}),
+                                ('claims',{'task':'unknown'})]:
+                with patch.object(RUN,'project_checkpoint',return_value=dict(snapshot,**{field:value})):
+                    self.assertNotEqual(status()['status'],'checkpointed',field)
+            WS.local_git_text(other,'switch','-c','different')
+            self.assertNotEqual(status()['status'],'checkpointed')
+            registry['areas']['third']=dict(scope='.',role='project')
+            self.assertNotEqual(status()['status'],'checkpointed')
+
+    def test_restart_route_is_preview_only(self):
+        route = load('restart_route',CORE/'director-project-routing.py')
+        advice = route.recommend_request(DIRECTOR,None,[],{},dict(request_text='need to restart the computer - pause the work'))
+        self.assertEqual(advice['command'],'workspace-pause-preview')
+        self.assertEqual(advice['status'],'preview')
+        self.assertIn('workspace-pause',DIRECTOR.RUN_COMMANDS)
+        self.assertIn('workspace-pause',(CORE/'director-entry.py').read_text())
+        self.assertNotIn('command',route.recommend_request(DIRECTOR,None,[],{},dict(request_text='Do not pause the work')))
+
     def project_pause(self):
         return dict(project_id='art', queue_id=self.fixture.queue, repo_id=WS.repo_id(self.fixture.root),
                     generation=1, owner=self.launch['owner'], reason='Switch to urgent work',
@@ -191,6 +259,15 @@ class RunDecisionTests(unittest.TestCase):
         latest = WS.project_pause(self.worktree)
         self.assertEqual(latest['snapshot'],pause['snapshot'])
         self.assertEqual(RUN.pause_status(latest,latest['snapshot'])['status'],'checkpointed')
+        for field,value in [('generation',2),('actor','wrong'),('request_sha256','0'*64)]:
+            damaged = deepcopy(latest)
+            damaged['acknowledgements'][self.child_run][field]=value
+            with self.subTest(damaged=field):
+                self.assertEqual(RUN.pause_status(damaged,latest['snapshot'])['status'],'pending')
+        locator = WS.runtime(self.fixture.root)
+        with patch.object(WS,'runtime',return_value=dict(locator,unverified_worktrees=[self.child_run])):
+            with self.assertRaises(ValueError):
+                RUN._restart_heads(self.child())
         changed = deepcopy(latest['snapshot'])
         changed['in_flight']['push'] = 'provider-acknowledgement'
         self.assertEqual(RUN.pause_status(latest,changed)['status'],'pending')

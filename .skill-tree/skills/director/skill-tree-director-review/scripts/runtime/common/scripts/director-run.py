@@ -14,8 +14,8 @@ import sys
 
 
 DIRECTORY = '.skill-tree/director/runs/'
-PROJECT_PAUSE_COMMANDS = {'project-pause', 'project-pause-status', 'project-pause-ack', 'project-resume-preview', 'project-resume'}
-COMMANDS = PROJECT_PAUSE_COMMANDS | {'run-start', 'run-status', 'run-dispatch', 'run-pause', 'run-resume', 'run-cancel', 'run-release-child', 'run-set-workers',
+PROJECT_PAUSE_COMMANDS = {'workspace-pause-preview','workspace-pause','workspace-pause-status','project-pause', 'project-pause-status', 'project-pause-ack', 'project-resume-preview', 'project-resume'}
+COMMANDS = PROJECT_PAUSE_COMMANDS | {'run-duplicates', 'run-start', 'run-status', 'run-dispatch', 'run-pause', 'run-resume', 'run-cancel', 'run-release-child', 'run-set-workers',
             'run-complete-assignment', 'run-supervise', 'run-advance-all', 'decide-open', 'decide-answer'}
 EFFECTS = {'intake': 'intake', 'process': 'process', 'start': 'launch'}
 SELECTOR = {'objective_id', 'plan_id', 'plan_revision'}
@@ -229,11 +229,11 @@ def pause_project(store, request, *, agents=None):
 
 def pause_status(record, snapshot):
     participants = pause_participants(snapshot)
-    receipts = record['acknowledgements']
+    helper = D.WF.owned_module('project_pause_receipts',Path(__file__).with_name('update-coordination.py'))
     expected = {**record['pending'],**participants}
     terminal = {key:snapshot['terminal'][key] for key in expected.keys()-participants.keys() if key in snapshot['terminal']}
     waiting = {key:value for key,value in expected.items() if key not in terminal and
-               (key not in participants or receipts.get(key,{}).get('checkpoint')!=value)}
+               (key not in participants or not helper.confirmed_ack(D.WF,record,snapshot,key,value))}
     return dict(pending=waiting, terminal=terminal, in_flight=snapshot['in_flight'], confirmed=sorted(set(participants)-set(waiting)),
                 status='pending' if waiting or snapshot['in_flight'] else 'checkpointed')
 
@@ -315,6 +315,166 @@ def _continuation(store, route, record, agents, observations, binding, parents):
                 changes=sorted(key for key in current if current[key]!=original.get(key)),
                 dispatched=False)
     return dict(plan,plan_sha256=D._digest(plan),duration_seconds=_pause_duration(record))
+
+
+WORKSPACE_PAUSES = {'workspace-pause-preview','workspace-pause','workspace-pause-status'}
+
+
+def _restart_heads(store):
+    state = store.load()['run_registry']
+    locator = D.WS.runtime(store.root)
+    D._require(locator and locator['queue_id']==state['queue_id'] and not locator.get('unverified_worktrees')
+               and not locator.get('pending_worktrees'),'Verify recovered and pending worktree ownership')
+    heads = {'canonical':D.WS.checked_out_branch(store.root)}
+    for rid,run in state['runs'].items():
+        if run.get('finished_at') and D.WS.delivery_finished(run):
+            continue
+        if not run.get('workspace'):
+            continue
+        path = Path(locator['worktrees'][rid])
+        D._require(D.WS.canonical(path)==store.root,'Verify linked checkout ownership')
+        branch = D.WS.checked_out_branch(path)
+        D._require(branch['ref']=='refs/heads/'+run['workspace']['branch'],'Reconcile the registered branch')
+        heads[rid] = branch
+    return heads
+
+
+def _restart_scope(registry):
+    catalog,_,revision = registry._load()
+    projects,parents,unknown = {},{},[]
+    for key,area in sorted(catalog['areas'].items()):
+        if area['scope']!='.' or area['role']=='source-maintenance':
+            continue
+        try:
+            store,route = registry.pause_scope(key)
+            prior = D.WS.pause_record(store.root)
+            held = prior and prior['phase']!='released'
+            projects[key] = dict(route=route,heads=_restart_heads(store),
+                                 generation=prior['generation'] if held else (prior or {}).get('generation',0)+1,
+                                 prior=prior['request_sha256'] if held else None)
+        except (ValueError,OSError,TimeoutExpired,KeyError):
+            unknown.append(key)
+    for path in sorted(D._safe_path(registry.root,DIRECTORY.rstrip('/')).glob('dr-*.json')):
+        row,sha = D._read(registry.root,DIRECTORY+path.name)
+        rid = row['director_run_id']
+        D._require(run_path(rid)==DIRECTORY+path.name,'Restore the original parent identity')
+        if row['phase'] not in ('completed','cancelled'):
+            parents[rid] = dict(phase=row['phase'],sha256=sha)
+    return dict(binding=D._digest([catalog,revision]),projects=projects,parents=parents,unknown=unknown)
+
+
+def _restart_busy(root):
+    for name in ('.writer-lock','.transaction.json','installation/.install-lock','installation/.journal.json',
+                 'installation/.plugin-journal.json', '.update-request.json'):
+        path = root/'.skill-tree'/name
+        if path.exists() or path.is_symlink():
+            return True
+    common = D.WS.common_dir(root)
+    return bool(common and any(common.glob('skill-tree-publication-*.lock')))
+
+
+def _restart_status(engine, plan, grant):
+    reg = engine.registry
+    observed = _restart_scope(reg)
+    pending = list(observed['unknown'])
+    if _restart_busy(reg.root):
+        pending.append('workspace-writer')
+    details = {}
+    if (observed['binding']!=plan['binding'] or observed['parents'].keys()!=plan['parents'].keys()
+            or observed['projects'].keys()!=plan['projects'].keys()):
+        pending.append('workspace-changed')
+    for rid in plan['parents']:
+        _,row,sha = engine._load(rid)
+        original = plan['parents'][rid]
+        if original['phase']=='paused':
+            bound = sha==original['sha256']
+        else:
+            last = row['timeline'][-1]
+            proof = last.get('workspace_pause')
+            unsigned = deepcopy(row)
+            unsigned['timeline'][-1].pop('workspace_pause',None)
+            bound = (last.get('event')=='run-paused' and
+                     proof==D._digest([D._digest(plan),original['sha256'],unsigned]))
+        if not bound or row['phase']!='paused' or any(op.get('status')!='recorded'
+                for item in row['assignments'].values() for op in item['dispatches'].values()):
+            pending.append(rid)
+        for key,unit in row.get('supervision',{}).get('units',{}).items():
+            if unit['attempts'][str(unit['current_generation'])]['status'] in SUPERVISED_LIVE:
+                pending.append(rid+'/'+key)
+    for name,item in plan['projects'].items():
+        current = observed['projects'].get(name)
+        if not current:
+            pending.append(name)
+            continue
+        expected = item['prior'] or D._digest(dict(**item['route'],generation=item['generation'],**grant))
+        store,route = reg.pause_scope(name)
+        record = D.WS.project_pause(store.root)
+        if (not record or record['phase']!='held' or route!=item['route'] or current['heads']!=item['heads']
+                or record['generation']!=item['generation'] or record['request_sha256']!=expected
+                or any(record.get(k)!=v for k,v in route.items())):
+            pending.append(name)
+            continue
+        snapshot = project_checkpoint(store,reg.pause_agents(route['queue_id']))
+        result = pause_status(record,snapshot)
+        details[name] = dict(result,heads=current['heads'],generation=item['generation'])
+        if (result['status']!='checkpointed' or any(holder not in snapshot['runs']
+                for holder in snapshot['claims'].values()) or _restart_busy(store.root)
+                or D.WS.project_pause(store.root)!=record):
+            pending.append(name)
+    if _restart_scope(reg)!=observed:
+        pending.append('evidence-changed')
+    return dict(status='pending' if pending else 'checkpointed',pending=sorted(set(pending)),projects=details,
+                parents=observed['parents'],scope_sha256=D._digest(plan))
+
+
+def workspace_pause(engine,command,payload):
+    """Keep immutable intent outside child locks and derive readiness from fresh evidence."""
+    reg = engine.registry
+    if command=='workspace-pause-preview':
+        D._object(payload,set())
+        plan = _restart_scope(reg)
+        return dict(scope=plan,scope_sha256=D._digest(plan),status='preview')
+    apply = command=='workspace-pause'
+    fields = {'owner','reason','release_actor','release_condition'}
+    D._object(payload,{'request_id'} | (fields | {'expected_scope'} if apply else set()))
+    D._require(D._token(payload['request_id']),'Select a workspace pause request')
+    rel = '.skill-tree/artifacts/workspace-pauses/'+D._digest(payload['request_id'])+'.json'
+    saved,_ = D._read(reg.root,rel)
+    if apply and not saved:
+        _host_owner(payload['owner'])
+        D._require(D._token(payload['release_actor']) and all(_supervision_text(payload[k])
+                   and len(payload[k])<=512 for k in ('reason','release_condition')),'Specify pause and release terms')
+        scope = _restart_scope(reg)
+        D._require(scope['projects'] and not scope['unknown'] and D._digest(scope)==payload['expected_scope'],
+                   'Refresh the complete workspace pause preview')
+        with reg.store.lock(local_delivery={'kind':command,'sha256':D._digest(payload)}):
+            if not D._read(reg.root,rel)[0]:
+                D.WS.atomic(D._safe_path(reg.root,rel),dict(request=payload,scope=scope),exclusive=True)
+        saved,_ = D._read(reg.root,rel)
+    D._require(saved and saved['request']['request_id']==payload['request_id'] and
+               D._digest(saved['scope'])==saved['request']['expected_scope'] and (not apply or saved['request']==payload),
+               'Restore the exact workspace pause request')
+    plan = saved['scope']
+    grant = {k:saved['request'][k] for k in fields}
+    if apply:
+        current = _restart_scope(reg)
+        D._require(current['binding']==plan['binding'] and not current['unknown'],'Review changed workspace registration')
+        for rid,item in plan['parents'].items():
+            if current['parents'].get(rid)==item and item['phase']=='running':
+                engine.lifecycle('run-pause',dict(director_run_id=rid,expected_run_sha256=item['sha256']),
+                                 workspace_scope=D._digest(plan))
+        for key,item in plan['projects'].items():
+            if item['prior']:
+                continue
+            store,route = reg.pause_scope(key)
+            D._require(route==item['route'],'Recheck the original project route')
+            request = dict(**route,generation=item['generation'],**grant)
+            prior = D.WS.pause_record(store.root)
+            if prior and prior['generation']>=item['generation']:
+                if prior['phase']!='requested' or prior['request_sha256']!=D._digest(request):
+                    continue
+            project_action(reg,'project-pause',request)
+    return _restart_status(engine,plan,grant)
 
 
 def project_action(registry, command, payload):
@@ -472,10 +632,99 @@ class DirectorRun:
                        'Restore registered group ownership')
         D.WF.verify_ready_group(child,dict(area,allowed_effects=['preview','launch']),spec['child']['ready_group'])
 
+    def _equivalents(self, plan, chosen, excluded, *, open_only=False):
+        selected = set(chosen)
+        directory = D._safe_path(self.registry.root, DIRECTORY.rstrip('/'))
+        objective = D._objective_helper()
+        def scope(frozen):
+            assignments = {}
+            for item in frozen['assignments']:
+                if item['id'] in selected:
+                    assignments[item['id']] = [objective._area_identity(item['area']),item['child'],
+                                                sorted(item['effects']),item.get('target_branch')]
+            D._require(assignments.keys()==selected,'Restore the original assignment scope')
+            return assignments
+        matches = {}
+        for path in sorted(directory.glob('dr-*.json')):
+            state,sha = D._read(self.registry.root,DIRECTORY+path.name)
+            rid = state['director_run_id']
+            D._require(run_path(rid)==DIRECTORY+path.name,'Restore the original run path')
+            if rid==excluded or (open_only and state['phase'] in ('completed','cancelled')):
+                continue
+            if selected!=state['assignments'].keys() or plan['director_id']!=state['director_id']:
+                continue
+            other = self._plan_for(state)
+            if (scope(other)!=scope(plan) or objective.pinned_intent(self.registry.root,plan)!=
+                    objective.pinned_intent(self.registry.root,other)):
+                continue
+            matches[rid] = dict(phase=state['phase'],sha256=sha,plan_sha256=state['plan_sha256'],
+                                assignments_changed=other['assignments']!=plan['assignments'])
+        return matches
+
+    def _idle_duplicate(self,state,plan,matches):
+        current = [key for key,v in matches.items() if v['phase']!='cancelled']
+        if (len(current)!=1 or matches[current[0]]['phase']!='completed' or state['phase']!='running'
+                or state.get('separate_from') or 'implement_all' in state or state.get('supervision')
+                or [row['event'] for row in state['timeline']]!=['run-started']
+                or any(row.get('blocker') or row['dispatches'] or row['questions'] or row.get('completed')
+                       for row in state['assignments'].values())):
+            return False
+        _,other,sha = self._load(current[0])
+        if (matches[current[0]]['sha256']!=sha or other.get('separate_from') or not _assignments_complete(other)
+                or _deadline(state['timeline'][0]['recorded_at'])>=_deadline(other['timeline'][0]['recorded_at'])):
+            return False
+        registry,bindings,_ = self.registry._load()
+        objective = D._objective_helper()
+        dispatch = D.WF.director_dispatch_helper()
+        for item in plan['assignments']:
+            if item['id'] not in state['assignments']:
+                continue
+            area = item['area']
+            if objective._area_identity(registry['areas'][area['id']])!=objective._area_identity(area):
+                return False
+            root = objective._child_root(registry,bindings,area['id'])
+            child = D.WF.Store(root,neutral=True)
+            dispatch._require_read_handoff(child)
+            for operation in dispatch.OPERATIONS:
+                identity,key = dispatch.envelope(operation,self._envelope(state,item))
+                _,intent,_ = dispatch._intent(self.store,identity,key)
+                _,receipt = dispatch._receipt(child,identity,key)
+                if any(row and row['plan_sha256']!=other['plan_sha256'] for row in (intent,receipt)):
+                    return False
+            dispatch._require_read_handoff(child)
+        return True
+
+    def duplicates(self,payload):
+        """Preview equivalent work. Only an exact owner decision retires an idle predecessor."""
+        apply = 'expected_preview_sha256' in payload
+        D._object(payload,{'director_run_id'} | ({'owner','expected_preview_sha256'} if apply else set()))
+        def inspect():
+            relative,state,sha = self._load(payload['director_run_id'])
+            decision = D._digest(payload)
+            if apply and state['phase']=='cancelled' and state['timeline'][-1].get('duplicate_decision')==decision:
+                return dict(status='cancelled',run_sha256=sha)
+            plan = self._plan_for(state)
+            matches = self._equivalents(plan,state['assignments'],state['director_run_id'])
+            view = dict(director_run_id=state['director_run_id'],run_sha256=sha,matches=matches,
+                        eligible=self._idle_duplicate(state,plan,matches))
+            if not apply:
+                return dict(view,preview_sha256=D._digest(view))
+            D._require(view['eligible'] and payload['expected_preview_sha256']==D._digest(view)
+                       and _host_owner(payload['owner'])['kind']=='owner-message'
+                       and payload['owner']['actor']==state['owner']['actor'],'Refresh the exact idle duplicate decision')
+            state['phase'] = 'cancelled'
+            _event(state,'run-cancelled',phase='cancelled',duplicate_decision=decision,owner=payload['owner'],
+                   preview_sha256=payload['expected_preview_sha256'])
+            return dict(status='cancelled',run_sha256=self._write(relative,state,sha))
+        if not apply:
+            return inspect()
+        with self.store.lock(local_delivery=dict(kind='run-cancel',sha256=D._digest(payload))):
+            return inspect()
+
     def start(self, payload):
         D._require(not D.WS.update_request(self.store.root), 'A coordinated update is waiting for Director checkpoints')
         D._object(payload, SELECTOR | {'director_run_id', 'plan_sha256', 'assignment_ids', 'owner', 'authority',
-                                      'approved_defaults'}, {'bot_checks', 'release_assignments', 'process_spec_sha256', 'supervision', 'implement_all', 'delivery'})
+                                      'approved_defaults'}, {'bot_checks', 'release_assignments', 'process_spec_sha256', 'supervision', 'implement_all', 'delivery', 'separate_from'})
         owner = _host_owner(payload['owner'])
         supervision = payload.get('supervision')
         if 'supervision' in payload:
@@ -583,12 +832,19 @@ class DirectorRun:
                 D._require(record['plan_sha256'] != payload['plan_sha256']
                            or not set(chosen).intersection(record['assignments']),
                            'A selected assignment already owns a Director run for this plan')
+            duplicate = self._equivalents(plan,chosen,payload['director_run_id'],open_only=True)
+            prior = {key:row['sha256'] for key,row in duplicate.items()}
+            if prior or 'separate_from' in payload:
+                D._require(prior and owner['kind']=='owner-message' and payload.get('separate_from')==prior,
+                           'Inspect equivalent Director runs and explicitly confirm separate work '+', '.join(prior))
             state = {**_object_identity(payload), 'schema': 1, 'phase': 'running', 'owner': owner,
                      'director_run_id': payload['director_run_id'], 'director_id': plan['director_id'],
                      'plan_sha256': payload['plan_sha256'], 'authority': authority, 'approved_defaults': defaults,
                      'process_spec_sha256': process_specs,
                      'assignments': {aid: {'dispatches': {}, 'questions': {}, 'blocker': None} for aid in chosen},
                      'start_sha256': operation['sha256']}
+            if prior:
+                state['separate_from'] = prior
             if bot_checks:
                 state['bot_checks'] = deepcopy(bot_checks)
             if release:
@@ -1861,6 +2117,8 @@ class DirectorRun:
     def _executor_plan(self, state, spec, root, *, checkpoint=None):
         name = spec['id']
         grant = state.get('delivery', {}).get(name)
+        managed = state.get('implement_all')
+        target = managed['target']['ref'].removeprefix('refs/heads/') if managed else spec.get('target_branch')
         authority = state['authority'][name]
         operations = []
         if 'intake' in authority:
@@ -1871,17 +2129,20 @@ class DirectorRun:
             compiler = D.WF.owned_module('director_executor_steps', Path(__file__).with_name('director-plans.py'))
             scope = dict(mode='resume' if checkpoint else 'ready', task_ids=spec['child'].get('ready_group',{}).get('task_ids',[spec['child'].get('task_id')]),
                          trailer=D.WS.hidden_install(root) is None)
-            operations.extend(compiler.executor_steps(scope, grant or {}))
+            # Managed children review the conditional delivery steps up front.
+            # Their actual publication authority comes from a later owner order.
+            steps = dict(pr=True, merge=True) if managed else grant or {}
+            operations.extend(compiler.executor_steps(scope, steps))
         project = spec['area']['id']
         rules = D.owner_rules(self.registry.root, [project])
         for step in operations:
             effect = {'implement':'launch','validate':'launch','review':'launch','pr-review':'pr',
                       'reconcile':'resume'}.get(step['action'], step['action'])
-            D._require(D.restrict_actors(rules, project, spec.get('target_branch'), effect, [step['actor']]),
+            D._require(D.restrict_actors(rules, project, target, effect, [step['actor']]),
                        'Review the owner restriction on ' + step['action'])
         return dict(plan_sha256=state['plan_sha256'], revision=state['plan_revision'], assignment=name,
                     role=spec.get('role'), rules_sha256=rules['sha256'], authority_sha256=D._digest([state['owner'], authority, grant]),
-                    target=spec.get('target_branch'), plugins=D.WF.director_dispatch_helper().route_plugins(root),
+                    target=target, plugins=D.WF.director_dispatch_helper().route_plugins(root),
                     steps=operations, checkpoint=checkpoint)
 
     def _resume_plans(self, state, sha, plan):
@@ -1908,7 +2169,7 @@ class DirectorRun:
             proposals[name] = self._executor_plan(state, spec, root, checkpoint=checkpoint)
         return proposals
 
-    def lifecycle(self, command, payload):
+    def lifecycle(self, command, payload, *, workspace_scope=None):
         D._object(payload, GUARD, {'executor_plans'} if command == 'run-resume' else set())
         target = {'run-pause': 'paused', 'run-resume': 'running', 'run-cancel': 'cancelled'}[command]
         owner = {'kind': command, 'sha256': D._digest(payload)}
@@ -1942,6 +2203,10 @@ class DirectorRun:
             event = {'paused': 'run-paused', 'running': 'run-resumed', 'cancelled': 'run-cancelled',
                      'completed': 'batch-run-completed'}[target]
             _event(state, event, phase=target)
+            if workspace_scope is not None:
+                D._require(command=='run-pause','Bind only a workspace suspension')
+                state.get('supervision',{}).pop('worker_frontier',None)
+                state['timeline'][-1]['workspace_pause'] = D._digest([workspace_scope,sha,state])
             return self._view(state, self._write(relative, state, sha), plan)
 
     def _envelope(self, state, assignment):
@@ -3329,7 +3594,7 @@ class DirectorRun:
 
 def run(registry, planner, command, payload, *, compact_receipts=None):
     """Production bindings reuse registered plan and canonical owner sources."""
-    if command in PROJECT_PAUSE_COMMANDS:
+    if command in PROJECT_PAUSE_COMMANDS - WORKSPACE_PAUSES:
         return project_action(registry,command,payload)
     source_adapter = D.WF.owned_module('director_plan_runtime', Path(__file__).with_name('director-plan-adapters.py'))
     handoff_adapter = D.WF.owned_module('director_handoff_runtime', Path(__file__).with_name('director-handoff.py'))
@@ -3382,6 +3647,8 @@ def run(registry, planner, command, payload, *, compact_receipts=None):
     engine = DirectorRun(registry, planner.frozen, check_area, check_current, verify_pin, handoffs.superseded_assignments)
     if command == 'observe-launches':
         return engine.observe_launches(payload)
+    if command in WORKSPACE_PAUSES:
+        return workspace_pause(engine,command,payload)
     if command == 'managed-selection':
         child = D.WF.Store(Path(payload['checkout']), neutral=True)
         target = _managed_target(child.root, payload.get('target_branch'))
@@ -3390,7 +3657,7 @@ def run(registry, planner, command, payload, *, compact_receipts=None):
         return engine.questions(payload)
     if command == 'run-status':
         return engine.status(payload, compact_receipts=compact_receipts)
-    methods = {'update-reconcile': engine.reconcile_completed, 'run-start': engine.start, 'run-dispatch': engine.dispatch, 'run-release-child': engine.release_child,
+    methods = {'run-duplicates':engine.duplicates, 'update-reconcile': engine.reconcile_completed, 'run-start': engine.start, 'run-dispatch': engine.dispatch, 'run-release-child': engine.release_child,
                'run-set-workers': engine.set_workers, 'verify-intake': engine.verify_intake,
                'run-complete-assignment': engine.complete_assignment, 'run-supervise': engine.supervise,
                'run-advance-all': engine.advance_all,

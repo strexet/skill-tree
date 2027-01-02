@@ -62,6 +62,64 @@ class Checkpoints(unittest.TestCase):
                 return status
             time.sleep(.05)
 
+    def test_project_checkpoint_proof_and_rollback(self):
+        from unittest.mock import patch
+        fixture = runpy.run_path(str(Path(__file__).with_name('test-director-run-decisions.py')))
+        child = fixture['RunDecisionTests']()
+        self.addCleanup(child.doCleanups)
+        child.setUp()
+        child.start_child()
+        run, root, rid = fixture['RUN'], child.fixture.root, child.child_run
+        view = lambda: U.UPDATES.activity(root,wf)
+        self.assertIn(rid,view()['active'])
+        pause = run.pause_project(child.child(),child.project_pause())
+        before = view()
+        self.assertIn(rid,before['active'])
+        run.acknowledge_pause(child.child(),dict(generation=1,participant=rid,checkpoint=pause['pending'][rid],
+                                                actor='executor',reference='handoff'))
+        verified = view()
+        self.assertEqual(verified['paused'].get(rid),'project',verified)
+        self.assertTrue(verified['safe'],verified)
+        self.assertNotEqual(before['checkpoint'],verified['checkpoint'])
+        path = ws.pause_file(root,1)
+        original = path.read_bytes()
+        for field,value in [('generation',2),('actor','other'),('checkpoint','b'*64)]:
+            changed = json.loads(original)
+            changed['acknowledgements'][rid][field] = value
+            path.write_text(json.dumps(changed))
+            self.assertFalse(view()['safe'])
+        path.write_bytes(original)
+        other = root/'.skill-tree/director/runs'/(self.dr.lower()+'.json')
+        other.parent.mkdir(parents=True,exist_ok=True)
+        other.write_text(json.dumps(dict(schema=1,director_run_id=self.dr,phase='running',assignments={})))
+        self.assertEqual(view()['active'],{self.dr:'director'})
+        other.unlink()
+        for rel in ['.writer-lock','.transaction.json']:
+            lock = root/'.skill-tree'/rel
+            lock.touch()
+            self.assertFalse(view()['safe'])
+            lock.unlink()
+        snapshot = U.UPDATES.project_snapshot(child.child(),wf)
+        with patch.object(U.UPDATES,'project_snapshot',return_value=dict(snapshot,in_flight={'check':'validation'})):
+            self.assertFalse(view()['safe'])
+        for outcome in ('cancelled','completed'):
+            marker = U.UPDATES.signal(root,wf,wf.identity('DU'),'b'*64)
+            check = lambda: U.UPDATES.checkpoint(root,wf,marker)
+            sealed = check()
+            self.assertTrue(sealed['sealed'],sealed)
+            self.assertEqual(check(),sealed)
+            path.write_bytes(original+b' ')
+            with self.assertRaises(ValueError):
+                check()
+            path.write_bytes(original)
+            row = dict(phase='reverting' if outcome=='cancelled' else 'admitting',markers={str(root):marker},
+                       released=[],continued=[],checkpoints={'game':sealed},
+                       selection=dict(operation_id=marker['operation_id'],owners=[dict(id='game')]))
+            result = U.release_workers(self.root,row,outcome)
+            self.assertEqual(result['resumed'],[])
+            self.assertEqual(path.read_bytes(),original)
+            self.assertIsNone(ws.update_request(root))
+
     def test_controller_review_and_director_stop_before_next_action(self):
         old = wf.identity('DR')
         for rid in (old, self.dr):

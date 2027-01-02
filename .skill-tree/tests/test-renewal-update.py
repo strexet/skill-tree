@@ -55,11 +55,17 @@ class RenewMigrated(fixture.UpdateTransactionFixture):
         preserved = {f: f.read_bytes() for f in (owner/U.STATE, owner/U.FUTURE, peer/U.STATE, extra, ws.runtime_file(owner))}
         def profiles():
             return [self.profile(p) for p in (self.service, owner, peer)]
-        def held(allow_wait=False):
+        def held(allow_wait=False, reason=None):
             before = profiles()
             denied = self.request()
             self.assertFalse(denied['ok'])
-            if allow_wait and denied['status'] == 'waiting':
+            if reason:
+                # A branch conflict waits with an explained checkout hold instead of activating.
+                self.assertEqual(denied['status'], 'waiting', denied.get('error'))
+                child = denied['checkpoints']['child']
+                self.assertIn('Inspect registered checkout '+rid, child['holds'])
+                self.assertEqual([row['reason'] for row in child['diagnostics'] if row.get('run_id') == rid], [reason])
+            if (allow_wait or reason) and denied['status'] == 'waiting':
                 cancel = self.run_update('cancel', dict(operation_id=denied['operation_id']))
                 self.assertEqual(cancel['status'], 'cancelled')
             else:
@@ -111,7 +117,7 @@ class RenewMigrated(fixture.UpdateTransactionFixture):
         finally:
             git(peer, 'reset', '--soft', initial_head)
         git(peer, 'branch', '-m', 'feature/other')
-        held()
+        held(reason='branch-mismatch')
         git(peer, 'branch', '-m', branch)
         ws.atomic(marker, {'run_id': rid, 'token': 'foreign'})
         try:

@@ -8,6 +8,7 @@ const BEGIN='<!-- BEGIN skill-tree-skills -->',END='<!-- END skill-tree-skills -
 const INSTALL='.skill-tree/installation',PROFILE=INSTALL+'/profile.json';
 const PLUGIN_REGISTRY=INSTALL+'/plugins.json',PLUGIN_PACKAGES=INSTALL+'/plugin-packages';
 const AGENTS_PATH='AGENTS.md',REGENERATE_AGENTS=Symbol('regenerate-agents');
+const REBIND_SETTINGS=Symbol('rebind-settings');
 const INITIAL_WORKTREE_PROFILE=Symbol('initial-worktree-profile');
 const INITIAL_TRACKED_PROFILE=Symbol('initial-tracked-profile');
 const INITIAL_PLUGIN_GENERATION=Symbol('initial-plugin-generation');
@@ -87,7 +88,7 @@ function compactChanges(root,prior,next,changes,expected,selected=[],choice){
 }
 function verifyOwned(root,p,includeBundle=true,operation,qualify=true){
  if(p.context_hooks)contexts.contextPlan(root,p.context_hooks,Object.values(p.destinations).flatMap(owners),
-  [],undefined,p.bundle_digests,{verify:true,qualify});
+  [],undefined,p.bundle_digests,{verify:true,qualify,relocation:p.project_root!==fs.realpathSync(root)?operation?.[REBIND_SETTINGS]:undefined});
  if(p.identity!==compositionIdentity(p))throw Error('Composition receipt identity mismatch');
  for(const [rel,record] of Object.entries(p.destinations)){
   if(!/^skill-tree-[a-z0-9-]+$/.test(record.name)||path.basename(rel)!==record.name)throw Error('Invalid owned destination');
@@ -1108,7 +1109,8 @@ function inheritedWorktreeProfile(target, expected, git, baseline) {
   if(index.get(relative)!==mode+' '+oid+' 0'||actualMode!==mode||actualOid!==oid)
    throw Error('Inherited worktree profile differs from the original tracked files: '+relative);
  }
- verifyOwned(target,prior);
+ // A new linked checkout omits ignored settings. Verify a fully installer-created hook by reconstruction without writing it.
+ verifyOwned(target,prior,true,{[REBIND_SETTINGS]:[]});
  return prior;
 }
 
@@ -1801,22 +1803,48 @@ function resumeRollback(root,operation,sha256,guard){
  });
 }
 function rebind(root,source){
- verify(root,source,true);
+ const inspect=files=>verify(root,source,true,{[REBIND_SETTINGS]:files});
+ inspect([]);
  return locked(root,()=>{
   if(['core','plugins'].some(channel=>fs.existsSync(c.safe(root,transactionPaths(channel).stage))))throw Error('Recover the original installation transaction before explicit rebind');
-  const p=verify(root,source,true),project_root=fs.realpathSync(root);
+  const files=[],before=treeHash(root,PROFILE),p=inspect(files),project_root=fs.realpathSync(root);
   if(p.project_root===project_root)return {action:'verified no-op current'};
   if(hasActiveOperation(root))throw Error('Active controller must reach a stopped handoff before rebind');
-  // A move changes only the receipt. Keep the retained package generation for rollback.
-  const before=treeHash(root,PROFILE),staging=fs.mkdtempSync(c.safe(root,INSTALL+'/.rebind-'));
+  // Keep the previous rollback generation. A fresh process can strictly verify a published hook.
+  const staging=fs.mkdtempSync(c.safe(root,INSTALL+'/.rebind-'));
+  const original=fs.readFileSync(c.safe(root,PROFILE)),next=c.json({...p,project_root});
+  const staged=path.join(staging,'profile.json');
+  let created,replaced=false;
   try{
-   const staged=path.join(staging,'profile.json');
-   fs.writeFileSync(staged,c.json({...p,project_root}));
+   fs.writeFileSync(staged,next);
+   for(const {relative,content} of files){
+    const temp=path.join(staging,'settings.json');
+    fs.writeFileSync(temp,content,{flag:'wx',mode:0o600});
+    const identity=fs.statSync(temp);
+    fs.linkSync(temp,c.safe(root,relative));
+    created={relative,content,identity};
+    fs.unlinkSync(temp);
+   }
    verify(root,source,true);
    if(treeHash(root,PROFILE)!==before)throw Error('Ownership receipt changed during rebind');
    fs.renameSync(staged,c.safe(root,PROFILE));
+   replaced=true;
+   verify(root,source);
+  }catch(error){
+   if(replaced){
+    const profile=c.safe(root,PROFILE);
+    if(fs.readFileSync(profile,'utf8')!==next)throw Error('Inspect changed ownership receipt after rebind');
+    fs.writeFileSync(staged,original,{flag:'wx'});
+    fs.renameSync(staged,profile);
+   }
+   if(created){
+    const file=c.safe(root,created.relative),stat=fs.lstatSync(file,{throwIfNoEntry:false});
+    if(stat?.isFile() && stat.dev===created.identity.dev && stat.ino===created.identity.ino
+       && stat.nlink===1 && fs.readFileSync(file).equals(created.content))fs.unlinkSync(file);
+   }
+   throw error;
   }finally{fs.rmSync(staging,{recursive:true,force:true});}
-  verify(root,source);return {action:'verified installation rebound; recover the queue locator explicitly when required'};
+  return {action:'verified installation rebound; recover the queue locator explicitly when required'};
  },{recoverPending:false});
 }
 function localMain(root,source,args){

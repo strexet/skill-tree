@@ -325,6 +325,10 @@ class ChildDispatch:
 
     def observed(self, store):
         canonical_owner(store, self.identity['queue_id'])
+        # Repair approval belongs to a separate, owner-selected case. Verify it
+        # again inside the child writer, including on an interrupted retry.
+        if hasattr(store, 'verify_source_repair'):
+            store.verify_source_repair(self)
         _, receipt = _receipt(store, self.identity, self.key)
         if receipt is None:
             if self.route is None:
@@ -391,8 +395,11 @@ def observe(store, payload):
             'receipt': receipt, 'observed_result': result}
 
 
-def require_reviewed_dispatch(store, operation, request):
-    """Allow a legacy public envelope only to reconcile an existing receipt."""
+def require_reviewed_dispatch(store, operation, request, *, start_context=None):
+    """Public envelopes need a reviewed assignment or an existing receipt."""
+    if hasattr(store, 'verify_source_repair'):
+        store.verify_source_repair(ChildDispatch(operation, request, start_context))
+        return
     if 'director_route' in request:
         _require(isinstance(request['director_route'], dict), 'Missing approved Director route')
         return
@@ -407,7 +414,7 @@ def apply(store, payload):
              'Director child dispatch requires an exact operation request')
     operation, request = payload['operation'], payload['request']
     _require(isinstance(request, dict) and 'director_dispatch' in request, 'Director child dispatch requires protocol metadata')
-    require_reviewed_dispatch(store, operation, request)
+    require_reviewed_dispatch(store, operation, request, start_context=payload.get('start'))
     if operation == 'start':
         context = payload.get('start')
         _require(isinstance(context, dict) and set(context) == {'mode', 'selector', 'limits'},
@@ -560,7 +567,40 @@ def require_group_receipt(run, group):
              'Complete the grouped Director assignment before retrying cleanup-worktree')
 
 
-def guard_route(store, run, action, *, target=None):
+def managed_publication(parent, original, run, action, target, publication):
+    """Match the later owner order already selected by the PR operation guard."""
+    managed = parent.get('implement_all')
+    if not managed or action not in ('publish', 'merge') or not publication or not target:
+        return False
+    route = run['director_route']
+    name = route['assignment']
+    delivery = run['delivery']
+    initial = original['delivery']
+    scope = run['snapshot']
+    workspace = run['workspace']
+    grant = publication['authorization']
+    identity = publication['identity']
+    pid = publication.get('publication_id')
+    return (len(scope) == 1 and managed['task_assignments'].get(scope[0]) == name
+            and managed['queue_id'] == route['identity']['queue_id']
+            and name not in parent.get('delivery', {}) and 'ready_group' not in route
+            and initial.get('authorization') == {} and 'directed_authorization' not in delivery
+            and initial.get('required_merge_method') == delivery.get('required_merge_method')
+            == publication.get('required_merge_method') == 'merge'
+            and original['id'] == run['id'] and delivery.get('implementation') == 'completed'
+            and isinstance(pid, str) and re.fullmatch('[a-f0-9]{32}', pid)
+            and delivery.get('publication') == f'.skill-tree/history/publications/pub-{pid}.json'
+            and delivery.get('pr') == publication.get('pr')
+            and identity['source_branch'] == workspace['branch'] and identity['repo_id'] == workspace['repo_id']
+            and managed['target']['ref'] == 'refs/heads/' + target
+            and workspace['base_branch'] == identity['target_branch'] == grant.get('target_branch') == target
+            and grant == delivery.get('authorization') and grant.get('origin') == 'owner'
+            and _sha(grant.get('instruction_digest')) and grant.get('pr') is True
+            and type(grant.get('merge')) is bool
+            and (action != 'merge' or grant['merge'] and bool(publication.get('pr'))))
+
+
+def guard_route(store, run, action, *, target=None, publication=None):
     if run and ('director_ready' in run or 'director_ready_sha256' in run):
         return guard_ready(store,run,action,target)
     if not run or 'director_route' not in run:
@@ -588,8 +628,9 @@ def guard_route(store, run, action, *, target=None):
         _require(original['admitted_task_ids']==run['admitted_task_ids']
                  and original['delivery']['directed_remote']==run['delivery']['directed_remote'],
                  'Restore the exact grouped child and remote')
+    managed = managed_publication(parent, original, run, action, target, publication)
     _require(all(original.get(k) == run.get(k) for k in ('mode', 'snapshot', 'implementation_operation'))
-             and matches_grant(run.get('delivery', {}), original.get('delivery', {}).get('authorization')),
+             and (managed or matches_grant(run.get('delivery', {}), original.get('delivery', {}).get('authorization'))),
              'Director route skill, task scope or grant changed')
     plan = assignment['executor_plan']
     _require(_digest(plan) == assignment['accepted_revision']
@@ -602,7 +643,7 @@ def guard_route(store, run, action, *, target=None):
     check_step(plan, run, action, target)
     if action in ('publish', 'merge'):
         effect = 'pr' if action == 'publish' else 'merge'
-        _require(parent.get('delivery', {}).get(name, {}).get(effect) is True
+        _require((managed or parent.get('delivery', {}).get(name, {}).get(effect) is True)
                  and run['delivery']['authorization'].get(effect) is True,
                  'Director route lacks the required publication grant')
     return assignment['accepted_revision']

@@ -157,6 +157,7 @@ CONTROL = ContextVar('update_control', default=None)
 @contextlib.contextmanager
 def coordinated(markers, *, legacy=(), standalone=False):
     for root, marker in markers.items():
+        UPDATES.verify_project_pause(Path(root), D.WF, marker)
         require(UPDATES.owned(Path(root), D.WF, marker)['phase'] == 'sealed', 'Require every selected checkpoint')
     token = CONTROL.set(dict(markers=markers, legacy=set(legacy), standalone=standalone))
     try:
@@ -170,6 +171,7 @@ def frozen(root):
     marker = (control or {}).get('markers', {}).get(str(root))
     if not marker:
         return None
+    UPDATES.verify_project_pause(root, D.WF, marker)
     row = UPDATES.owned(root, D.WF, marker)
     require(row['phase'] == 'sealed' and fingerprint(root/STATE) == row['state_sha256'],
             'The sealed queue or update authority changed')
@@ -2499,6 +2501,8 @@ def drive_request(root, row, *, cancel, timeout):
     for rec in job['plan']['recipients']:
         require(fingerprint(Path(rec['root'])/PROFILE) == job['plan']['native'][rec['id']]['after'],
                 'Installed profile changed before continuation')
+    for name, marker in row['markers'].items():
+        UPDATES.verify_project_pause(Path(name), D.WF, marker)
     readmit(root, row, job)
     return release_workers(root, row, 'completed')
 

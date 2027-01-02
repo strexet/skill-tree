@@ -50,6 +50,12 @@ Status retains the accepted revision and any advisory warning. Use `reporting_no
 
 After `run-pause`, inspect `run-status` for each remaining executor and the matching `resume_plan`. Review the current checkpoints, including launches awaiting confirmation. For `run-resume` pass the exact approved mapping of assignment IDs to reviewed proposals as `executor_plans` with the current run digest. A changed checkpoint requires a new review. A resumed executor keeps the original launch receipt. A queue-only assignment has no executor proposal. An explicit direct Core request remains separate.
 
+## Workspace restart
+
+For a request to stop all work before a reboot, open the workspace menu and use the installed Director Run entry. Request `workspace-pause-preview` with an empty object. Check every registered project, linked branch and HEAD, prior pause and open parent. An unavailable queue blocks confirmation. For `workspace-pause`, supply a stable `request_id`, the preview digest as `expected_scope`, owner evidence, reason, release_actor and release_condition. Retry the identical request after interruption. Preserve earlier holds.
+
+Inspect `workspace-pause-status` with the original request_id. Resolve each pending participant through the original project acknowledgement or outstanding operation. Report only the observed branch and commit. Require fresh `checkpointed` coverage and separate confirmation of any external processes before declaring restart readiness. A note or a quiet process list provides no checkpoint. Use separate owner grants and the ordinary project and parent resume procedures after restart.
+
 ## Project pause boundaries
 
 A project pause belongs to one canonical repository and queue. A requested generation already prevents new launches, including linked worktrees. A held generation records the queue snapshot, run checkpoints, workers, resources, blockers and publication operations. A pending acknowledgement or unresolved effect means work may still be in flight. Inspect the original receipt before reporting a confirmed checkpoint.
@@ -174,6 +180,8 @@ Freeze an approved Director plan with one exact assignment per unfinished requir
 Pass `implement_all` to `run-start` with the inspected `expected_source_hash`, a positive `workers` limit and the exact approved `snapshot_ids` when choosing a subset. Launch rechecks the proposal, reserves the frozen task scope and records the original checked-out target. An exact replay returns the same run. Completion and cancellation release the run's Director reservations. Tasks prioritized after launch are eligible for a later run.
 
 For a running or paused managed controller, call `run-set-workers` with `director_run_id`, the current `expected_run_sha256`, a positive integer `workers` and fresh `owner` evidence from the original owner. A change records the previous and new limits. Running children retain the original assignments. The next `run-advance-all` uses the new capacity and admits additional children only below the limit. Use the returned run digest for the next operation.
+
+Managed launch reviews the coordinator and reviewer steps for potential delivery. Launch alone grants no publication or merge authority. Attach the exact reviewed child to a separately approved PR on the original target. Only a separate owner order covering merge can authorize a merge commit. If an older plan lacks the delivery steps, pause and inspect the fresh proposed plan before authorizing resumption.
 
 Call `run-advance-all` with the exact Director run ID and current run digest. Execute each returned child in the recorded worktree and record the current reviewed child outcome before integration. Deliver each reviewed result through the pull request review and fix cycle. Use a provider merge commit with the verified source as the exact second parent. Review the current PR head and base after the target moves. Advance dependent assignments after confirmed provider integration and verified local target synchronization. Call `run-advance-all` again after accepting and incorporating child results or resolving a recorded hold. To confirm a resolved hold before advancing, call the full `run-status` with `recheck: true`; `observed_gate` reports the current gate, remaining tasks, holds and eligible assignments without dispatching or writing, while `implement_all.gate` keeps the saved value. After a lost batch response, read `run-status` for the exact recorded assignment. Use `run-dispatch` with that assignment and the original start request to recover the same child run and worktree. Check the existing worker and child progress before handing the recovered checkout to an actor.
 
@@ -354,6 +362,8 @@ Check changed intent, effective configuration, available artifacts and author wa
 
 ### Attribute an installed resource failure
 
+Source Repair binds each intake, processing and launch to the saved owner approval, registered source queue and retained command. A changed authorization or command stops the child write. Retry the original approved request to recover the existing receipt. A repair identifier alone cannot authorize a new public dispatch.
+
 An executed unit check can report a verified Skill Tree resource defect. Record the installed resource and relevant fixture paths as check sources. Write the observed result to `.skill-tree/artifacts/director/<check-id>.json` and include that file in the failed check evidence. For example, a control that actually inspected a selected document count can emit:
 
 ```json
@@ -458,3 +468,9 @@ Preview an installation with `--dry-run` and inspect the context hook path, matc
 The command checks the installed reader hashes before restoring local context. The worker has three seconds within a five-second host timeout. Keep every hold if a timeout, missing profile or route conflict prevents full coverage. Ordinary startup, resume, clear and unsupported events add no context. Fixture checks run the installed command with simulated input. Native execution and host trust remain unverified.
 
 Use `--verify` to check ownership, reader hashes and the exact hook group. Restore any edited group from verified settings before retrying. Reinstalling preserves unrelated settings and the recorded opt-out. Uninstall removes only the owned entry when the last provider destination is removed. Core uses the normal installation journal and guarded rollback. Director records the transition hashes in the workspace descriptor and reconciles the exact settings on retry.
+
+## Inspect repeated objectives
+
+Use `run-duplicates` with the original `director_run_id`. Compare the pinned intent, queues and selected assignments. Inspect changes to validation and dependencies in the matching plans. For intentional separate work, use the new plan and supply `separate_from` on `run-start` with each matching open run ID mapped to the current run digest. Require explicit owner confirmation and retain the original dispatch protections.
+
+For a verified idle predecessor with one later completed match, present the preview to the original owner. Only an explicit decision to cancel that predecessor allows a second `run-duplicates` call with the original ID, the owner message evidence in `owner` and the exact `expected_preview_sha256`. Repeat the same request after interruption. Preserve the completed run and all child outcomes. A changed record, pending dispatch, question or ambiguous match requires another inspection.

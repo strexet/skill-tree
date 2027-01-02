@@ -60,6 +60,10 @@ Refresh is static, offline and explicit. Relevant input/inventory changes requir
 
 The local manager accepts exactly one operation. `--dry-run` applies to `--refresh-profile` and `--regenerate-agents`. Unsupported combinations reject before writes. A relocated owned installation uses explicit `--rebind` after review. Rebinding verifies existing package/bundle bytes, composition and current inputs before changing the receipt root. The retained package generation remains available at the rebound root. Unknown ownership, local edits and pending installation transactions remain blockers. Rebinding never launches a workflow helper.
 
+A clean clone can omit the ignored `.claude/settings.local.json` file. Explicit `--rebind` can restore the missing file when the relocated receipt proves full ownership of the file, hooks and session group and the installed reader digest matches. Existing settings remain untouched. Ordinary verification never creates settings. Review local customizations separately. A run worktree still uses `prepare-worktree-profile`.
+
+A new run worktree from a tracked profile can also lack that ignored file. Initial admission through `prepare-worktree-profile` accepts the absent file only under the same ownership and reader digest proof. Admission verifies the reconstructed hook without writing settings, and the admitted worktree profile owns no compact hook. Existing, edited or unsafe settings stop admission before any write, and the same run can retry after correction.
+
 ### Regenerate a missing AGENTS.md
 
 Use the owned manager after the root `AGENTS.md` disappears or after the repository owner removes the file intentionally. The receipt must register the root file as a Codex bridge. The preview checks the installed bundle, package hashes, current profile, and stopped handoff boundary. A clean preview lists `AGENTS.md` as the only change.

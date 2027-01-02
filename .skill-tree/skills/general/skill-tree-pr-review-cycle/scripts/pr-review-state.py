@@ -5591,7 +5591,8 @@ def dispatch(args):
                                 owner = matching_publication_run(registry,canonical,root,record,relative,observe=store.owned)
                                 if owner:
                                     effect = 'merge' if payload['request'].get('operation') == 'merge' else 'publish'
-                                    wf.guard_director_route(store,owner,effect,target=record['identity']['target_branch'])
+                                    wf.guard_director_route(store,owner,effect,target=record['identity']['target_branch'],
+                                                            publication=record)
                             result=publication_operation(canonical,record,snapshot,payload['key'],
                                                          payload['request'],payload.get('result'))
                             if fresh_merge:

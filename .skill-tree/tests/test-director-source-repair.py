@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 SOURCE = Path(__file__).resolve().parents[1]
@@ -200,7 +201,29 @@ require(lib).install(root, source, 'director', names.map(name=>({name, rel: '.ag
                     'authorized_effects': sorted(REPAIR.EFFECTS), 'expected_preview_sha256': preview['preview_sha256']}
         with self.assertRaisesRegex(ValueError, 'preview or queue changed'):
             self.repair.intake({**approval, 'expected_preview_sha256': '0' * 64})
-        intake = self.repair.intake(approval)
+        original = self.repair.dispatch.apply
+        before = self.source_store.future.read_bytes(), self.source_store.state.read_bytes()
+
+        def attempt(child, payload):
+            with self.assertRaisesRegex(WF.WorkflowError, 'approved Director route'):
+                original(self.source_store, payload)
+            forged = dict(payload, request=dict(payload['request'], title='A different repair'))
+            with self.assertRaisesRegex(ValueError, 'retained dispatch changed'):
+                original(child, forged)
+            # Withdraw the approval after the first preflight and before the
+            # second read, when Core holds the receiving queue writer.
+            load = self.repair._load
+            def changed(*args):
+                case, root = load(*args)
+                return (dict(case, effects=[]) if getattr(child, '_writer_active', False) else case), root
+            with patch.object(self.repair, '_load', changed):
+                with self.assertRaisesRegex(ValueError, 'retained dispatch changed'):
+                    original(child, payload)
+            self.assertEqual(before, (self.source_store.future.read_bytes(), self.source_store.state.read_bytes()))
+            return original(child, payload)
+
+        with patch.object(self.repair.dispatch, 'apply', attempt):
+            intake = self.repair.intake(approval)
         self.assertEqual(self.repair.intake(approval), intake)
         pending = intake['result']['id']
         exact = {'repair_id': approval['repair_id'], 'owner': OWNER, 'pending_id': pending,

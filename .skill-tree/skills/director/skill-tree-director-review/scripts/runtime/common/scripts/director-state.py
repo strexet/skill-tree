@@ -22,8 +22,8 @@ import unicodedata
 from time import monotonic
 
 
-PROJECT_PAUSE_COMMANDS = {'project-pause', 'project-pause-status', 'project-pause-ack', 'project-resume-preview', 'project-resume'}
-RUN_COMMANDS = PROJECT_PAUSE_COMMANDS | {'run-start', 'run-status', 'run-dispatch', 'run-pause', 'run-resume', 'run-cancel', 'run-release-child', 'run-set-workers',
+PROJECT_PAUSE_COMMANDS = {'workspace-pause-preview','workspace-pause','workspace-pause-status','project-pause', 'project-pause-status', 'project-pause-ack', 'project-resume-preview', 'project-resume'}
+RUN_COMMANDS = PROJECT_PAUSE_COMMANDS | {'run-duplicates', 'run-start', 'run-status', 'run-dispatch', 'run-pause', 'run-resume', 'run-cancel', 'run-release-child', 'run-set-workers',
                 'run-complete-assignment', 'run-supervise', 'run-advance-all', 'verify-intake',
                 'decide-open', 'decide-answer'}
 RUN_PATH = re.compile(r'\.skill-tree/director/runs/dr-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.json\Z')
@@ -1365,7 +1365,8 @@ def owner_status(director, payload):
                     _require(not any(item.get('run_id')==rid and item.get('route_held') for item in row['active']),
                              'Review the current Director route')
                     source = owner_source(root,run)
-                    WF.guard_director_route(source,run,'publish',target=record['identity']['target_branch'])
+                    WF.guard_director_route(source,run,'publish',target=record['identity']['target_branch'],
+                                            publication=record)
                     link = pr.owner_review(root,run,record,observations[rid],now,source=source)
                     _require(_read(root,path)[1]==sha,'Refresh the changed publication')
                     reviews.append(dict(link,areas=names,run_id=rid))

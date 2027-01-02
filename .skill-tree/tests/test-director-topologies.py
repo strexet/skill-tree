@@ -1826,8 +1826,21 @@ raise SystemExit(entry['main'](sys.argv[3:]))
         second_key, _, second_run = launch('second', second, 'second.txt')
         second_wave = advance(second_key, second_run)
         self.assertEqual([row['assignment_id'] for row in second_wave['launches']], ['second'])
-        self.director('run-resume', {**first_key, 'expected_run_sha256': paused['run_sha256'],
-            'executor_plans':{key:row['resume_plan'] for key,row in paused['assignments'].items() if 'resume_plan' in row}}, family='run')
+        def resume_request(status):
+            return {**first_key, 'expected_run_sha256': status['run_sha256'],
+                    'executor_plans': {key: row['resume_plan'] for key, row in status['assignments'].items()
+                                       if 'resume_plan' in row}}
+
+        # The second launch changed the child queue without updating the paused parent.
+        unrelated = self.director('run-status', second_key, family='run')
+        self.director('run-resume', resume_request(paused), family='run',
+                      error='Approve fresh executor plans for the current paused checkpoints')
+        self.assertEqual(self.director('run-status', second_key, family='run')['run_sha256'], unrelated['run_sha256'])
+        current = self.director('run-status', first_key, family='run')
+        self.assertEqual(current['run_sha256'], paused['run_sha256'])
+        self.assertEqual(current['phase'], 'paused')
+        self.assertNotEqual(current['assignments']['first']['resume_plan'], paused['assignments']['first']['resume_plan'])
+        self.director('run-resume', resume_request(current), family='run')
         contenders = [(first_key, first_wave, first, 'story/source.txt'),
                       (second_key, second_wave, second, 'story/second.txt')]
         if reverse:

@@ -236,11 +236,30 @@ class DirectorSourceRepair:
     def _deliver(self, case, root, operation, request, start=None):
         D._require(D._sha(request['expected_source_hash']), 'Use the exact inspected source queue digest')
         request = {**request, 'director_dispatch': self._envelope(case)}
-        self.dispatch.retain_intent(self.store, operation, request, start_context=start)
+        effect = 'launch' if operation == 'start' else operation
+        current, source = self._load(case['repair_id'])
+        D._require(current == case and source == root and effect in current['effects'],
+                   'Review the exact source repair authority before dispatch')
+        intent = self.dispatch.retain_intent(self.store, operation, request, start_context=start)
+
+        # Only this in-process call can supply a repair writer. Transport data
+        # cannot opt into this route or replace the approved assignment.
+        class RepairStore(D.WF.Store):
+            def verify_source_repair(child, dispatch):
+                latest, selected = self._load(case['repair_id'])
+                _, retained, _ = self.dispatch._intent(self.store, dispatch.identity, dispatch.key)
+                D._require(latest == case and selected == child.root == child.source_root == root
+                           and effect in latest['effects'] and dispatch.route is None
+                           and retained == intent and intent['identity'] == dispatch.identity
+                           and intent['plan_sha256'] == dispatch.plan_sha256 == case['repair_id']
+                           and intent['semantic_sha256'] == dispatch.semantic_sha256
+                           and dispatch.payload['expected_source_hash'] == request['expected_source_hash'],
+                           'Source repair approval or retained dispatch changed')
+
         response = {'operation': operation, 'request': request}
         if start is not None:
             response['start'] = start
-        delivered = self.dispatch.apply(D.WF.Store(root, neutral=True), response)
+        delivered = self.dispatch.apply(RepairStore(root, neutral=True), response)
         observed = self._observed(case, root, operation)
         D._require(observed['receipt'] is not None, 'Reconcile the original exact source repair delivery')
         return {'repair_id': case['repair_id'], 'operation': operation, 'result': delivered,
