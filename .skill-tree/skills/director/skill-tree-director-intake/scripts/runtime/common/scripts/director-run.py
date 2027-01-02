@@ -229,11 +229,11 @@ def pause_project(store, request, *, agents=None):
 
 def pause_status(record, snapshot):
     participants = pause_participants(snapshot)
-    receipts = record['acknowledgements']
+    helper = D.WF.owned_module('project_pause_receipts',Path(__file__).with_name('update-coordination.py'))
     expected = {**record['pending'],**participants}
     terminal = {key:snapshot['terminal'][key] for key in expected.keys()-participants.keys() if key in snapshot['terminal']}
     waiting = {key:value for key,value in expected.items() if key not in terminal and
-               (key not in participants or receipts.get(key,{}).get('checkpoint')!=value)}
+               (key not in participants or not helper.confirmed_ack(D.WF,record,snapshot,key,value))}
     return dict(pending=waiting, terminal=terminal, in_flight=snapshot['in_flight'], confirmed=sorted(set(participants)-set(waiting)),
                 status='pending' if waiting or snapshot['in_flight'] else 'checkpointed')
 
@@ -323,6 +323,8 @@ WORKSPACE_PAUSES = {'workspace-pause-preview','workspace-pause','workspace-pause
 def _restart_heads(store):
     state = store.load()['run_registry']
     locator = D.WS.runtime(store.root)
+    D._require(locator and locator['queue_id']==state['queue_id'] and not locator.get('unverified_worktrees')
+               and not locator.get('pending_worktrees'),'Verify recovered and pending worktree ownership')
     heads = {'canonical':D.WS.checked_out_branch(store.root)}
     for rid,run in state['runs'].items():
         if run.get('finished_at') and D.WS.delivery_finished(run):
@@ -361,17 +363,39 @@ def _restart_scope(registry):
     return dict(binding=D._digest([catalog,revision]),projects=projects,parents=parents,unknown=unknown)
 
 
+def _restart_busy(root):
+    for name in ('.writer-lock','.transaction.json','installation/.install-lock','installation/.journal.json',
+                 'installation/.plugin-journal.json', '.update-request.json'):
+        path = root/'.skill-tree'/name
+        if path.exists() or path.is_symlink():
+            return True
+    common = D.WS.common_dir(root)
+    return bool(common and any(common.glob('skill-tree-publication-*.lock')))
+
+
 def _restart_status(engine, plan, grant):
     reg = engine.registry
     observed = _restart_scope(reg)
     pending = list(observed['unknown'])
+    if _restart_busy(reg.root):
+        pending.append('workspace-writer')
     details = {}
     if (observed['binding']!=plan['binding'] or observed['parents'].keys()!=plan['parents'].keys()
             or observed['projects'].keys()!=plan['projects'].keys()):
         pending.append('workspace-changed')
     for rid in plan['parents']:
-        _,row,_ = engine._load(rid)
-        if row['phase']!='paused' or any(op.get('status') in ('prepared','invoking')
+        _,row,sha = engine._load(rid)
+        original = plan['parents'][rid]
+        if original['phase']=='paused':
+            bound = sha==original['sha256']
+        else:
+            last = row['timeline'][-1]
+            proof = last.get('workspace_pause')
+            unsigned = deepcopy(row)
+            unsigned['timeline'][-1].pop('workspace_pause',None)
+            bound = (last.get('event')=='run-paused' and
+                     proof==D._digest([D._digest(plan),original['sha256'],unsigned]))
+        if not bound or row['phase']!='paused' or any(op.get('status')!='recorded'
                 for item in row['assignments'].values() for op in item['dispatches'].values()):
             pending.append(rid)
         for key,unit in row.get('supervision',{}).get('units',{}).items():
@@ -386,14 +410,15 @@ def _restart_status(engine, plan, grant):
         store,route = reg.pause_scope(name)
         record = D.WS.project_pause(store.root)
         if (not record or record['phase']!='held' or route!=item['route'] or current['heads']!=item['heads']
-                or record['generation']!=item['generation'] or record['request_sha256']!=expected):
+                or record['generation']!=item['generation'] or record['request_sha256']!=expected
+                or any(record.get(k)!=v for k,v in route.items())):
             pending.append(name)
             continue
         snapshot = project_checkpoint(store,reg.pause_agents(route['queue_id']))
         result = pause_status(record,snapshot)
         details[name] = dict(result,heads=current['heads'],generation=item['generation'])
         if (result['status']!='checkpointed' or any(holder not in snapshot['runs']
-                for holder in snapshot['claims'].values()) or store.root.joinpath('.skill-tree/.writer-lock').exists()
+                for holder in snapshot['claims'].values()) or _restart_busy(store.root)
                 or D.WS.project_pause(store.root)!=record):
             pending.append(name)
     if _restart_scope(reg)!=observed:
@@ -436,7 +461,8 @@ def workspace_pause(engine,command,payload):
         D._require(current['binding']==plan['binding'] and not current['unknown'],'Review changed workspace registration')
         for rid,item in plan['parents'].items():
             if current['parents'].get(rid)==item and item['phase']=='running':
-                engine.lifecycle('run-pause',dict(director_run_id=rid,expected_run_sha256=item['sha256']))
+                engine.lifecycle('run-pause',dict(director_run_id=rid,expected_run_sha256=item['sha256']),
+                                 workspace_scope=D._digest(plan))
         for key,item in plan['projects'].items():
             if item['prior']:
                 continue
@@ -2138,7 +2164,7 @@ class DirectorRun:
             proposals[name] = self._executor_plan(state, spec, root, checkpoint=checkpoint)
         return proposals
 
-    def lifecycle(self, command, payload):
+    def lifecycle(self, command, payload, *, workspace_scope=None):
         D._object(payload, GUARD, {'executor_plans'} if command == 'run-resume' else set())
         target = {'run-pause': 'paused', 'run-resume': 'running', 'run-cancel': 'cancelled'}[command]
         owner = {'kind': command, 'sha256': D._digest(payload)}
@@ -2172,6 +2198,10 @@ class DirectorRun:
             event = {'paused': 'run-paused', 'running': 'run-resumed', 'cancelled': 'run-cancelled',
                      'completed': 'batch-run-completed'}[target]
             _event(state, event, phase=target)
+            if workspace_scope is not None:
+                D._require(command=='run-pause','Bind only a workspace suspension')
+                state.get('supervision',{}).pop('worker_frontier',None)
+                state['timeline'][-1]['workspace_pause'] = D._digest([workspace_scope,sha,state])
             return self._view(state, self._write(relative, state, sha), plan)
 
     def _envelope(self, state, assignment):

@@ -176,6 +176,29 @@ class RunDecisionTests(unittest.TestCase):
             self.assertEqual(WS.project_pause(other)['generation'],1)
             status = lambda: RUN.workspace_pause(self.run,'workspace-pause-status',dict(request_id='restart-test'))
             self.assertEqual(status()['status'],'checkpointed')
+            for marker in ('installation/.install-lock','installation/.journal.json','.transaction.json'):
+                path = other/'.skill-tree'/marker
+                path.parent.mkdir(parents=True,exist_ok=True)
+                path.write_text('{}')
+                try:
+                    with self.subTest(marker=marker):
+                        self.assertEqual(status()['status'],'pending')
+                finally:
+                    path.unlink()
+            parent_path = self.registry.root/RUN.run_path(self.parent_id)
+            before = parent_path.read_bytes()
+            earlier = RUN.workspace_pause(self.run,'workspace-pause-preview',{})
+            repeat = dict(request,request_id='paused-already',expected_scope=earlier['scope_sha256'])
+            self.assertEqual(RUN.workspace_pause(self.run,'workspace-pause',repeat)['status'],'checkpointed')
+            parent = self.run._load(self.parent_id)[1]
+            RUN._event(parent,'run-resumed',phase='running')
+            RUN._event(parent,'run-paused',phase='paused')
+            parent_path.write_text(WF.dump(parent))
+            for key in ('paused-already','restart-test'):
+                with self.subTest(stale=key):
+                    self.assertEqual(RUN.workspace_pause(self.run,'workspace-pause-status',dict(request_id=key))['status'],'pending')
+            parent_path.write_bytes(before)
+            self.assertEqual(status()['status'],'checkpointed')
             with self.assertRaises(ValueError):
                 RUN.workspace_pause(self.run,'workspace-pause',dict(request,reason='Other'))
             snapshot = RUN.project_checkpoint(stores['art'])
@@ -236,6 +259,15 @@ class RunDecisionTests(unittest.TestCase):
         latest = WS.project_pause(self.worktree)
         self.assertEqual(latest['snapshot'],pause['snapshot'])
         self.assertEqual(RUN.pause_status(latest,latest['snapshot'])['status'],'checkpointed')
+        for field,value in [('generation',2),('actor','wrong'),('request_sha256','0'*64)]:
+            damaged = deepcopy(latest)
+            damaged['acknowledgements'][self.child_run][field]=value
+            with self.subTest(damaged=field):
+                self.assertEqual(RUN.pause_status(damaged,latest['snapshot'])['status'],'pending')
+        locator = WS.runtime(self.fixture.root)
+        with patch.object(WS,'runtime',return_value=dict(locator,unverified_worktrees=[self.child_run])):
+            with self.assertRaises(ValueError):
+                RUN._restart_heads(self.child())
         changed = deepcopy(latest['snapshot'])
         changed['in_flight']['push'] = 'provider-acknowledgement'
         self.assertEqual(RUN.pause_status(latest,changed)['status'],'pending')

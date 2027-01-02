@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "136a668472658bbc22bbad188b4a1991e5763d0f0fd075cd8552b68834cf08d9",
+  "identity": "339c9ca47ce6da142d15af3974e1ebb2cc900a9cb9137a1ad48511a530661455",
   "operation": "skill-tree-director-run",
   "operations": {
     "skill-tree-2d": {
@@ -3881,7 +3881,7 @@
     "scripts/runtime/common/scripts/director-plans.py": "a7a10d9662c66dd15a3c5d9166106fdbba2b81783dfd0c19e780680c5f979a89",
     "scripts/runtime/common/scripts/director-project-routing.py": "c5d52a407cbce2c1921371c80c986e6a418f25b498c4b734aab6b4b747e7e1da",
     "scripts/runtime/common/scripts/director-questions.py": "5303a321ff0daac0203e7599a86babe70019e569476cad53bf0019dfeb849fb9",
-    "scripts/runtime/common/scripts/director-run.py": "57dc96ebcdd84eb5bbdc518a586f7281073f0350c54ef97643f8739ffa7bc13a",
+    "scripts/runtime/common/scripts/director-run.py": "aae26bc3d875eb156a95d99521b72f6185e3d5cf91973d6b49e1e9433a604bbd",
     "scripts/runtime/common/scripts/director-state.py": "d92335ff1e84db5bfd260f69274c731596a49f93426bb31f695190d28106fac0",
     "scripts/runtime/common/scripts/director-workspace-audit.py": "e9a95716f7d21964a49b37001676bb5421acb6140f0b8fa854c62fef5680e8b6",
     "scripts/runtime/common/scripts/narrative-state.py": "ad6618d06fc1b2cac79694a64ff5733bdd03a330e0714851e04e185d108c1388",
@@ -3891,7 +3891,7 @@
     "scripts/runtime/common/scripts/pr-review-state.py": "d0f071a9052822fc7733349a4c03a127746f78dba05d116403451128186ce774",
     "scripts/runtime/common/scripts/run-workspaces.py": "86ad44732ce397b8f3b779103c3222f5f4434227083e34ed10f087236801181b",
     "scripts/runtime/common/scripts/task-grouping-migration.py": "e130fc563d731f0fee0d71438e31a2e1c90b9921b89710a60d4dfa9f2bf0bd5b",
-    "scripts/runtime/common/scripts/update-coordination.py": "82508e8786d010d2116db02a881c463bfd2e2a9722443e45fdac1968884d4239",
+    "scripts/runtime/common/scripts/update-coordination.py": "e75a040035eabac617d0a849bd30889bebdfd63affd519f5c28bf7c83e900069",
     "scripts/runtime/common/scripts/validate-document-rules.py": "a0013d69b2908ffbe7e8187285105fd1ddb2acccb234925edb893e87b1512472",
     "scripts/runtime/common/scripts/workflow-state.py": "190cebae4321e87116d3474ab4dc1299fda2e7ae5277f0721c12161c949d3792",
     "scripts/runtime/lib/api-contract-locks.js": "eaac3e411ab7ddea36cedb4c48f0a0d0c5e737509466f0f86587df51a34fe594",

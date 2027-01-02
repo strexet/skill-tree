@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "1f077199adfcd09b1d911e3f49db81aa876fd558fb6ba2f1e499c1bcf17a4090",
+  "identity": "2645094122e3ae9dabad5e0d99493d5c357f745092ac42801f52d24570b355bd",
   "operation": "skill-tree-director-decide",
   "operations": {
     "skill-tree-2d": {
@@ -3878,7 +3878,7 @@
     "scripts/runtime/common/scripts/director-plan-adapters.py": "a12390928fcaea50fd4433f5a582b4ca5534f3ca063f3913fcf47aa8d8f67320",
     "scripts/runtime/common/scripts/director-plans.py": "a7a10d9662c66dd15a3c5d9166106fdbba2b81783dfd0c19e780680c5f979a89",
     "scripts/runtime/common/scripts/director-questions.py": "5303a321ff0daac0203e7599a86babe70019e569476cad53bf0019dfeb849fb9",
-    "scripts/runtime/common/scripts/director-run.py": "57dc96ebcdd84eb5bbdc518a586f7281073f0350c54ef97643f8739ffa7bc13a",
+    "scripts/runtime/common/scripts/director-run.py": "aae26bc3d875eb156a95d99521b72f6185e3d5cf91973d6b49e1e9433a604bbd",
     "scripts/runtime/common/scripts/director-state.py": "d92335ff1e84db5bfd260f69274c731596a49f93426bb31f695190d28106fac0",
     "scripts/runtime/common/scripts/director-workspace-audit.py": "e9a95716f7d21964a49b37001676bb5421acb6140f0b8fa854c62fef5680e8b6",
     "scripts/runtime/common/scripts/narrative-state.py": "ad6618d06fc1b2cac79694a64ff5733bdd03a330e0714851e04e185d108c1388",

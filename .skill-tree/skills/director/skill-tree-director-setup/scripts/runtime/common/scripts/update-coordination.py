@@ -259,6 +259,20 @@ def classify(state, wf, *, directors=(), publications=(), hooks=()):
                 holds=sorted(holds), historical=sorted(historical), candidates=sorted(candidates))
 
 
+def confirmed_ack(wf,record,snapshot,key,checkpoint):
+    receipt = record['acknowledgements'].get(key)
+    actor = snapshot['workers'].get(key,{}).get('actor')
+    fields = ('generation','participant','checkpoint','actor','reference')
+    if not isinstance(receipt,dict) or not all(k in receipt for k in fields):
+        return False
+    request = {k:receipt[k] for k in fields}
+    return (receipt['participant']==key and receipt['generation']==record['generation']
+            and receipt['checkpoint']==checkpoint and (not actor or actor==receipt['actor'])
+            and all(isinstance(receipt[k],str) and re.fullmatch('[a-z][a-z0-9]*(?:-[a-z0-9]+)*',receipt[k])
+                    for k in ('actor','reference'))
+            and hashlib.sha256(wf.dump(request).encode()).hexdigest()==receipt.get('request_sha256'))
+
+
 def project_proof(root, wf, record, state_hash):
     """Only locally verifiable, acknowledged participants can replace an update wait."""
     ws = wf.workspaces
@@ -282,12 +296,7 @@ def project_proof(root, wf, record, state_hash):
             or record['pending'].keys()-current.keys()-live['terminal'].keys()):
         return None
     for key,checkpoint in current.items():
-        ack = record['acknowledgements'].get(key)
-        actor = live['workers'].get(key,{}).get('actor')
-        if (not ack or ack['participant']!=key or ack['generation']!=record['generation']
-                or ack['checkpoint']!=checkpoint or (actor and actor!=ack['actor'])
-                or not all(re.fullmatch('[a-z][a-z0-9]*(?:-[a-z0-9]+)*',ack[k]) for k in ('actor','reference'))
-                or not matches(ack,('generation','participant','checkpoint','actor','reference'))):
+        if not confirmed_ack(wf,record,live,key,checkpoint):
             return None
     return current
 
