@@ -1109,7 +1109,8 @@ function inheritedWorktreeProfile(target, expected, git, baseline) {
   if(index.get(relative)!==mode+' '+oid+' 0'||actualMode!==mode||actualOid!==oid)
    throw Error('Inherited worktree profile differs from the original tracked files: '+relative);
  }
- verifyOwned(target,prior);
+ // A new linked checkout omits ignored settings. Verify a fully installer-created hook by reconstruction without writing it.
+ verifyOwned(target,prior,true,{[REBIND_SETTINGS]:[]});
  return prior;
 }
 

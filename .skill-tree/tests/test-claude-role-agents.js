@@ -244,6 +244,7 @@ test("a run worktree from a tracked older agent generation adopts the current ro
   fs.mkdirSync(repo);
   git(repo, "init", "-b", "develop");
   git(repo, "config", "user.name", "Fixture"); git(repo, "config", "user.email", "fixture@example.invalid");
+  git(repo, "config", "commit.gpgsign", "false");
   put("source.py", "value = 1\n");
   put(".skill-tree/documents/future.md", "# Future Work\n\n## Pending Task Format\n\n## Pending Queue\n\n## Prioritized Next Changes\n\n## Backlog\n");
   const skill = "skill-tree-work-through-next", pkg = ".claude/skills/" + skill;
@@ -281,12 +282,59 @@ test("a run worktree from a tracked older agent generation adopts the current ro
   const started = command("start", { worktree: target }, ["--id", task]);
   assert.ok(fs.existsSync(agentFile(target, "retired")), "the tracked baseline carries the older generation");
   const [program, ...args] = started.profile_handoff.argv;
+  const settings = path.join(target, ".claude", "settings.local.json"), canonical = path.join(repo, ".claude", "settings.local.json");
+  assert.equal(JSON.parse(git(target, "show", "HEAD:.skill-tree/installation/profile.json")).context_hooks["claude-code"].created, true);
+  assert.ok(fs.existsSync(canonical), "the canonical checkout keeps its untracked compact settings");
+  assert.equal(fs.existsSync(settings), false, "a new linked checkout omits the untracked settings");
+  const refuse = (prepare, expected) => {
+    prepare();
+    const result = spawnSync(program, args, { encoding: "utf8", timeout: 120000 });
+    assert.notEqual(result.status, 0, result.stdout);
+    assert.match(JSON.parse(result.stdout).error, expected);
+    assert.ok(fs.existsSync(agentFile(target, "retired")), "a refused admission leaves the tracked generation");
+  };
+  const edited = '{"private":true}\n';
+  refuse(() => fs.writeFileSync(settings, edited), /Unowned, missing, duplicate or edited compact hook/);
+  assert.equal(fs.readFileSync(settings, "utf8"), edited);
+  fs.unlinkSync(settings);
+  refuse(() => fs.symlinkSync(canonical, settings), /Symlink input is unsupported|Unsafe project hook settings/);
+  assert.ok(fs.lstatSync(settings).isSymbolicLink());
+  fs.unlinkSync(settings);
   const admitted = JSON.parse(exec(program, args, { timeout: 120000 }));
   assert.equal(admitted.status, "admitted", JSON.stringify(admitted));
+  assert.equal(fs.existsSync(settings), false, "admission verifies the reconstructed hook without writing settings");
+  assert.equal(receipt(target).context_hooks, undefined);
+  const profile = fs.readFileSync(path.join(target, ".skill-tree", "installation", "profile.json"));
+  const again = JSON.parse(exec(program, args, { timeout: 120000 }));
+  assert.deepEqual(again, admitted);
+  assert.deepEqual(fs.readFileSync(path.join(target, ".skill-tree", "installation", "profile.json")), profile);
   assert.equal(fs.existsSync(agentFile(target, "retired")), false);
   for (const role of ROLES) assert.equal(fs.readFileSync(agentFile(target, role), "utf8"), agents.render(role));
   assert.deepEqual(receipt(target).agents, receipt(repo).agents);
 });
+
+test("only a fully installer-created compact hook with its reader proof can be reconstructed", () => withTarget(target => {
+  const contexts = require("../lib/director-routing-bridge.js");
+  const result = install(target);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const { context_hooks: hooks, bundle_digests: digests } = receipt(target);
+  const settings = path.join(target, ".claude", "settings.local.json"), bytes = fs.readFileSync(settings);
+  fs.unlinkSync(settings);
+  const plan = (record, relocation) => contexts.contextPlan(target, { "claude-code": record }, ["claude-code"], [], undefined, digests,
+    { verify: true, qualify: false, relocation });
+  assert.throws(() => plan(hooks["claude-code"]), /compact hook/, "ordinary verification stays strict");
+  const rebuilt = [];
+  plan(hooks["claude-code"], rebuilt);
+  assert.deepEqual(rebuilt.map(row => [row.relative, row.content]), [[".claude/settings.local.json", bytes]]);
+  const { proof, ...unproven } = hooks["claude-code"];
+  for (const record of [unproven, { ...hooks["claude-code"], proof: "0".repeat(64) }, { ...hooks["claude-code"], created: false },
+                        { ...hooks["claude-code"], groups: false }, { ...hooks["claude-code"], extra: true }]) {
+    const rows = [];
+    assert.throws(() => plan(record, rows), /compact hook|compact reader proof/);
+    assert.deepEqual(rows, []);
+  }
+  assert.equal(fs.existsSync(settings), false, "reconstruction never writes settings");
+}));
 
 test("one process can verify an installation and then apply a catalog update", () => withTarget(target => {
   const core = require("../lib/installation.js");

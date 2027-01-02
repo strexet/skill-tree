@@ -3716,7 +3716,7 @@
   "configuration_digest": "b27bbae264edd870bbdcbebc40d5721ba84e4f778d6cf7b8e03dbd773d2981fc",
   "definitions": [],
   "format": "skill-tree-plugin-bindings",
-  "identity": "05f83c3b5a35e883b26c7ae7a2cf81cbd78c3742e07b33bd5f266036152629b6",
+  "identity": "c0776fcc4fb6ef6dba7d7bb47c4f3c04bddda441941bbcc43406c20c23e07a0e",
   "operation": "skill-tree-director-setup",
   "operations": {
     "skill-tree-2d": {
@@ -3914,7 +3914,7 @@
     "scripts/runtime/lib/development-policies.js": "9d3036e0dd2b2aaf070f3ec92f9e1d6d6830fe35cd8ebb1a78135c3ad792a2fd",
     "scripts/runtime/lib/director-routing-bridge.js": "ddfd33edb747197dbf042fa4e3c0d71898cc6c74600e7d7022905e74fe6774b3",
     "scripts/runtime/lib/execution-bindings.js": "4087f0855eac260dc7ec4008be24015b3645ac7f53e11b3f7f7eccab5434a852",
-    "scripts/runtime/lib/installation.js": "f04e735082cac9d2e2a2eeebb84134740247c9307d902228770fcdbe22c848cf",
+    "scripts/runtime/lib/installation.js": "6635aa884261259980d4e1180ef1f18c60640d4f65ffd5bd65f3bab8b45eb3b1",
     "scripts/runtime/lib/plugin-bindings.js": "6ae1378bd1fac584bb0145c815087a053eb716cb8d976f7e3ede8d4958966cba",
     "scripts/runtime/lib/plugin-composition.js": "ebfd311ab7c42561be2d6aa674b5411520a96e3fb1712cdfe15bc97dd1bdc835",
     "scripts/runtime/lib/plugin-parameters.js": "8567e45a1fa6dd764579ac5b2abf23f88154a985907c001c3670d8b11f826915",
